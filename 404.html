@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <title>Long Tail MEV Atlas</title>
-<script>location.replace("/?go=" + encodeURIComponent(location.pathname + location.search + location.hash));</script>
+<script>// shortcut: the project page's folder is named here, change it if the repo is renamed
+const root = location.pathname.startsWith("/solana-analytics/") ? "/solana-analytics/" : "/";
+location.replace(root + "?go=" + encodeURIComponent("/" + location.pathname.slice(root.length) + location.search + location.hash));</script>
 <p><a href="/">Open the Long Tail MEV Atlas</a></p>
