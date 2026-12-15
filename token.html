@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Long Tail MEV Atlas</title>
+<style>html{color-scheme:light dark;font:16px/1.5 system-ui}body{display:grid;place-items:center;min-height:90vh;margin:0}</style></head>
+<body><p>Loading&hellip;</p>
+<script>
+// Opens a saved page: token.html#<number>-<window> for a token, token.html#a<number> for an arb.
+(async () => {
+  const [, arb, n, w] = /^#(a?)(\d+)(?:-(\w+))?$/.exec(location.hash) ?? [];
+  if (n == null) return location.replace("index.html");
+  try {
+    const page = (await (await fetch(arb ? `a/${n >> 2}.json` : `t/${n}.json`)).json())[arb ? n : (w ?? "24h")];
+    history.replaceState(null, "", "token.html");
+    document.open();
+    document.write(page.replaceAll("_next/", "build/")); // same length: the page's data states its size
+    document.close();
+  } catch {
+    document.querySelector("p").textContent = "Unable to load this page. Go back and try again.";
+  }
+})();
+</script></body></html>

@@ -1,0 +1,1 @@
+self.__SSG_MANIFEST=new Set(["\u002Farb\u002F[slot]\u002F[signature]","\u002Ftoken\u002F[mint]"]);self.__SSG_MANIFEST_CB&&self.__SSG_MANIFEST_CB()

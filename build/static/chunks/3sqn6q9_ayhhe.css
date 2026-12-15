@@ -1,0 +1,1 @@
+.pg-landing{--qty-soft:color-mix(in srgb, var(--qty) 65%, var(--plate))}.pg-landing .sizes .split{width:34%}.pg-landing .sizes td.muted{text-align:start}@container (max-width:480px){.pg-landing .sizes td.muted{text-align:end;grid-column:2/-1}}
