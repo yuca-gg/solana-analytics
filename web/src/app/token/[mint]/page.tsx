@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { type CSSProperties, type ReactNode, Suspense } from "react";
 import { isSolanaAddress } from "@/base58";
+import { CoinGeckoTag } from "@/components/CoinGecko";
 import { CopyButton } from "@/components/CopyButton";
 import { type Kpi, KpiStrip } from "@/components/KpiStrip";
 import { Logo } from "@/components/Logo";
@@ -215,16 +216,7 @@ async function TokenBody({ params, searchParams }: { params: Params; searchParam
                   ? `${cs?.length ? `Price in ${candle.name} candles of the token’s most liquid pool: thin line from low to high, thick from open to close. ` : ""}Arb value and volume in ${int(nb)} bucket${nb === 1 ? "" : "s"} of ${int(series.data.bucket_slots)} slots${each}.`
                   : undefined
               }
-              action={
-                cs?.length ? (
-                  <p className="credit">
-                    Price data by{" "}
-                    <a className="link" href="https://www.coingecko.com" rel="noopener">
-                      CoinGecko
-                    </a>
-                  </p>
-                ) : undefined
-              }
+              action={cs?.length ? <CoinGeckoTag>Price data by CoinGecko</CoinGeckoTag> : undefined}
             >
               {series.data ? (
                 <>
@@ -319,6 +311,7 @@ async function TokenBody({ params, searchParams }: { params: Params; searchParam
             <Panel
               span={6}
               title="Pools by volume"
+              action={<CoinGeckoTag>Pool names: CoinGecko</CoinGeckoTag>}
               hint={`${int(T.pool_count)} pool${T.pool_count === 1 ? "" : "s"} on ${int(T.dex_count)} DEX${T.dex_count === 1 ? "" : "es"}. Volume and swaps include wash trades, which are not split by pool.`}
             >
               <LongTable

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { CoinGeckoTag } from "@/components/CoinGecko";
 import { CsvButton } from "@/components/CsvButton";
 import { KpiStrip } from "@/components/KpiStrip";
 import { PageHead } from "@/components/PageHead";
@@ -84,15 +85,18 @@ async function Markets({ searchParams }: { searchParams: SearchParams }) {
             title="Pools with the most arb value"
             className="pools"
             action={
-              <CsvButton
-                file={`atlas-pools-${w}.csv`}
-                what="pools"
-                head={["pool", "pool_name", "dex", "mint", "token_name", "token_symbol", "liquidity_usd", "arb_count", "arb_value_usd", "arb_value_share_percent"]}
-                rows={d.pools.map((p) => {
-                  const [id, info] = [ids.byMint.get(p.mint), named.get(p.pool)];
-                  return [p.pool, info?.name ?? null, dexName(p.dex), p.mint, id?.name ?? null, id?.symbol ?? null, info?.reserve ?? null, p.arb_count, p.arb_value_usd, p.arb_value_share];
-                })}
-              />
+              <div className="panel-acts">
+                <CoinGeckoTag>Names and liquidity: CoinGecko</CoinGeckoTag>
+                <CsvButton
+                  file={`atlas-pools-${w}.csv`}
+                  what="pools"
+                  head={["pool", "pool_name", "dex", "mint", "token_name", "token_symbol", "liquidity_usd", "arb_count", "arb_value_usd", "arb_value_share_percent"]}
+                  rows={d.pools.map((p) => {
+                    const [id, info] = [ids.byMint.get(p.mint), named.get(p.pool)];
+                    return [p.pool, info?.name ?? null, dexName(p.dex), p.mint, id?.name ?? null, id?.symbol ?? null, info?.reserve ?? null, p.arb_count, p.arb_value_usd, p.arb_value_share];
+                  })}
+                />
+              </div>
             }
             hint={d.pools.length < d.pool_count ? `The ${d.pools.length} largest of ${int(d.pool_count)}. The token is the one most of the pool’s arb value came from. Liquidity is what the pool held when CoinGecko was last asked.` : "The token is the one most of the pool’s arb value came from. Liquidity is what the pool held when CoinGecko was last asked."}
           >

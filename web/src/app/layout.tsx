@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { CoinGeckoCredit } from "@/components/CoinGecko";
 import { MintSearch, SiteNav } from "./_shell/SiteNav";
 import { barlow, barlowCondensed, redHatMono } from "./fonts";
 import "./globals.css";
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <SiteNav />
           <div className="page">
             <div className="topbar wrap">
+              <CoinGeckoCredit />
               <MintSearch />
             </div>
             {children}

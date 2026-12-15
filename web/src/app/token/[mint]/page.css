@@ -22,7 +22,6 @@
 /* Seven figures need a wide window to stand in one row. */
 @media (min-width: 721px) and (max-width: 1400px) { .pg-token .kpis { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); } .pg-token .kpis > div:last-child:nth-child(4n + 3) { grid-column: span 2; } }
 
-.pg-token .credit { flex: none; margin: 4px 0 0; color: var(--ink-2); font-size: 0.8125rem; white-space: nowrap; }
 .pg-token .say { max-width: 64ch; margin: 0 0 12px; color: var(--ink-2); text-wrap: pretty; }
 
 .pg-token .chart { position: relative; outline-offset: 6px; }
@@ -87,9 +86,6 @@
   .pg-token .page-head .logo { grid-row: 1; width: 44px !important; height: 44px !important; }
   .pg-token .page-head > div:first-child > :is(.who, p) { grid-column: 1 / -1; }
   .pg-token .who .link, .pg-token .c-tx .link { display: inline-flex; align-items: center; min-height: 32px; }
-  .pg-token .panel-head:has(.credit) { flex-wrap: wrap; }
-  .pg-token .panel-head:has(.credit) > div:first-child { flex-basis: 100%; }
-  .pg-token .credit { margin: 0; }
   .pg-token .who .mono { font-size: 0.6875rem; }
   .pg-token .tables { grid-template-columns: minmax(0, 1fr); }
   .pg-token :is(#pools, #arbs) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

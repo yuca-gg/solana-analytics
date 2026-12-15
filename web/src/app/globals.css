@@ -124,7 +124,12 @@ img { display: block; }
   .nav-group a[aria-current]:hover { background: var(--raised); }
 }
 .page { min-width: 0; }
-.topbar { display: flex; justify-content: end; padding-top: 16px; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding-top: 16px; }
+/* The CoinGecko credit: the lockup whose wordmark matches the theme's ink. */
+.cg-credit { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: var(--ink-muted); font-size: 0.875rem; text-decoration: none; white-space: nowrap; }
+.cg-credit img { display: block; width: auto; height: 28px; }
+.cg-credit .cg-light, :root[data-theme="light"] .cg-credit .cg-dark { display: none; }
+:root[data-theme="light"] .cg-credit .cg-light { display: block; }
 .search { position: relative; width: min(340px, 100%); }
 .search svg { position: absolute; inset-inline-start: 11px; top: 50%; translate: 0 -50%; color: var(--ink-muted); pointer-events: none; }
 .search input { width: 100%; height: 36px; padding: 0 12px 0 34px; background: var(--plate); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: 3px; font: 400 0.75rem/1 var(--mono); }
@@ -232,6 +237,16 @@ main.loading { min-height: 100vh; }
 .csv { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 36px; padding: 0 12px; background: transparent; border: 1px solid var(--rule-strong); border-radius: 3px; color: var(--ink); font: 500 0.875rem/1 var(--sans); text-decoration: none; white-space: nowrap; cursor: pointer; }
 @media (hover: hover) { .csv:hover { background: var(--veil); } }
 @media (max-width: 860px), (pointer: coarse) { .csv { min-height: 44px; } }
+
+/* The CoinGecko source of a panel's data, beside its title. */
+.panel-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px 16px; }
+.cg-tag { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 32px; color: var(--ink-2); font-size: 0.875rem; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; text-decoration-thickness: from-font; white-space: nowrap; }
+.cg-tag img { display: block; width: 28px; height: auto; }
+@media (hover: hover) {
+  .cg-tag:hover { color: var(--ink); text-decoration-color: currentColor; }
+  .cg-credit:hover { color: var(--ink); }
+}
+@media (max-width: 860px), (pointer: coarse) { .cg-tag, .cg-credit { min-height: 44px; } }
 
 /* Legend keys: a small swatch before each name. */
 .keys { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 12px; padding: 0; list-style: none; color: var(--ink-2); font-size: 0.8125rem; }

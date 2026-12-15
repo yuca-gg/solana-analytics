@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { CoinGeckoTag } from "@/components/CoinGecko";
 import { Period } from "@/components/Controls";
 import { CsvButton } from "@/components/CsvButton";
 import { PageHead } from "@/components/PageHead";
@@ -110,6 +111,7 @@ async function Tokens({ searchParams }: { searchParams: SearchParams }) {
             {toks.length > 0 && (
               <Panel
                 title="Leakage by token type"
+                action={<CoinGeckoTag>Types: CoinGecko categories</CoinGeckoTag>}
                 hint={
                   <>
                     By CoinGecko category, then launchpad. Most memes have no category there and count as launchpad tokens (Pump.fun and others). Stablecoins, wrapped
