@@ -50,7 +50,13 @@ and says "Replay". Connected to one, it follows the chain a few seconds behind a
 
 ## Run it
 
-You need Node 22.12 or newer. No API key is needed: the app reads a saved snapshot of real data.
+You need Node 22.12 or newer, and nothing else: no API key and no database. The app reads a
+snapshot saved in the repo, `web/snapshot/`, which holds the live API's answers as of 8 December
+2026, 18:22 UTC, CoinGecko data included. Every page, search and sort works on it.
+
+A static copy of the same snapshot runs at https://atlas.yuca.gg. It has no server behind it, so
+the token list there has no name search, no sorting within a type and only its first page. Run the
+app as below for all of it.
 
 ```sh
 cd web
@@ -58,8 +64,10 @@ npm install
 npm run dev     # http://localhost:3000
 ```
 
-`web/.env.example` and `crates/api/.env.example` list every setting, with placeholders only. To
-run the live version:
+The live version needs two things the repo cannot ship: our internal database of decoded Solana
+blocks, swaps and arbs, which is not public, and a CoinGecko Pro key. The steps below are for
+anyone who loads that data into their own ClickHouse. `web/.env.example` and
+`crates/api/.env.example` list every setting, with placeholders only.
 
 1. **Load the data.** The API reads a ClickHouse database, `atlas` by default, that holds four source
    tables (`blocks`, `swaps`, `arbs`, `validator_snapshots`). Create the Atlas' own tables
