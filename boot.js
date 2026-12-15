@@ -36,7 +36,7 @@
   // 404.html passing on a path it has no file for (?go=). Load the saved file for it.
   const asked = new URLSearchParams(location.search).get("go");
   if (asked || !location.pathname.endsWith(".html")) {
-    const app = new URL(asked ?? location.pathname + location.search, "https://atlas.invalid");
+    const app = new URL(asked ?? "/" + location.pathname.slice(new URL(dir).pathname.length) + location.search, "https://atlas.invalid");
     const want = fileOf(app) ?? "index.html";
     if (asked || want !== fileOf(page)) {
       location.replace(dir + want + (app.pathname === "/validators" ? app.search : "") + (asked ? "" : location.hash));
