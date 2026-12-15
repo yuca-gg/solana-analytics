@@ -54,9 +54,9 @@ You need Node 22.12 or newer, and nothing else: no API key and no database. The 
 snapshot saved in the repo, `web/snapshot/`, which holds the live API's answers as of 8 December
 2026, 18:22 UTC, CoinGecko data included. Every page, search and sort works on it.
 
-A static copy of the same snapshot runs at https://atlas.yuca.gg. It has no server behind it, so
-the token list there has no name search, no sorting within a type and only its first page. Run the
-app as below for all of it.
+A static copy of the same snapshot runs at https://yuca-gg.github.io/solana-analytics/. It has no
+server behind it, so the token list there has no name search, no sorting within a type and only its
+first page. Run the app as below for all of it.
 
 ```sh
 cd web
