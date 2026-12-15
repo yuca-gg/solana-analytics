@@ -1,0 +1,24 @@
+[package]
+name = "solana-analytics-cli"
+description = "Finds the atomic arbitrages in a Solana transaction or block"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "solana-arbs"
+path = "src/main.rs"
+
+[dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+serde_json = "1.0.157"
+solana-analytics-arb = { path = "../arb" }
+solana-pubkey = { workspace = true }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

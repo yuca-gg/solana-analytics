@@ -1,0 +1,120 @@
+/* All tokens: the whole ranking of a window, filtered, sorted and paged. */
+.pg-tokens .bar { position: relative; flex: 1; height: 10px; background: var(--veil); }
+.pg-tokens .bar i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 0 3px 3px 0; min-width: 2px; }
+.pg-tokens .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 24px; padding-bottom: 14px; }
+.pg-tokens .filter { display: grid; gap: 6px; width: min(360px, 100%); }
+.pg-tokens .filter label, .pg-tokens .pick label { color: var(--ink-2); font-size: 0.8125rem; font-weight: 500; }
+.pg-tokens .field { position: relative; }
+.pg-tokens .field svg { position: absolute; inset-inline-start: 11px; top: 50%; translate: 0 -50%; color: var(--ink-muted); pointer-events: none; }
+.pg-tokens .filter input, .pg-tokens .pick select { width: 100%; height: 36px; background: var(--plate); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: 3px; font: 400 0.875rem/1 var(--sans); }
+.pg-tokens .filter input { padding: 0 12px 0 34px; }
+.pg-tokens .filter input::placeholder { color: var(--ink-muted); }
+.pg-tokens .filter input::-webkit-search-cancel-button { filter: grayscale(1); }
+@media (hover: hover) {
+  .pg-tokens .filter input:hover, .pg-tokens .pick select:hover { border-color: var(--ink-muted); }
+}
+.pg-tokens .filter input:focus, .pg-tokens .pick select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pg-tokens .pick { display: grid; gap: 6px; }
+.pg-tokens .pick select { padding: 0 10px; }
+.pg-tokens .sort-by { display: none; }
+.pg-tokens .showing { margin: 0; margin-inline-start: auto; color: var(--ink-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+/* One row per token type, kept low so the ranking starts on the first screen. */
+.pg-tokens .types :is(tbody th, td) { padding-block: 2px; }
+.pg-tokens .types tbody th { font-weight: 500; }
+.pg-tokens .types .c-share { width: 32%; }
+.pg-tokens .types .c-share > div { display: flex; align-items: center; gap: 10px; }
+.pg-tokens .types .c-share span { flex: none; min-width: 36px; text-align: end; }
+.pg-tokens .types .bar i { background: var(--arb); }
+.pg-tokens .types tr:has([aria-current]) { background: var(--veil); }
+/* The ranking. */
+#ranking { scroll-margin-top: 16px; }
+/* Room for the header buttons, which reach past the cells, and their focus rings. */
+.pg-tokens .tbl-wrap { margin: -10px -10px 0; padding: 10px 10px 0; }
+.pg-tokens table.rows { width: 100%; border-collapse: collapse; }
+.pg-tokens .rows th { padding: 0 12px 10px; color: var(--ink-muted); font-size: 0.8125rem; font-weight: 500; text-align: end; white-space: nowrap; border-bottom: 1px solid var(--rule-strong); vertical-align: bottom; }
+.pg-tokens .rows th.l { text-align: start; }
+.pg-tokens .rows th button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin: -6px; padding: 0 6px; background: transparent; border: 0; border-radius: 2px; color: inherit; font: inherit; cursor: pointer; }
+.pg-tokens .rows th button svg { flex: none; opacity: 0; transition: opacity 120ms ease-out; }
+@media (hover: hover) {
+  .pg-tokens .rows th button:hover { color: var(--ink); background: var(--veil); }
+  .pg-tokens .rows th button:hover svg { opacity: 0.5; }
+}
+.pg-tokens .rows th[aria-sort] { color: var(--ink); }
+.pg-tokens .rows th[aria-sort] button svg { opacity: 1; color: var(--accent); }
+.pg-tokens .rows td { padding: 8px 12px; border-bottom: 1px solid var(--rule); text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-tokens .rows tbody tr { transition: background-color 120ms ease-out; }
+.pg-tokens .rows tbody tr.linked { cursor: pointer; }
+@media (hover: hover) {
+  .pg-tokens .rows tbody tr.linked:hover { background: var(--veil-faint); }
+  .pg-tokens .rows tbody tr.linked:hover .tok-name { text-decoration-color: currentColor; }
+}
+.pg-tokens .rows .rk { width: 64px; padding-inline-start: 4px; text-align: start; font: 500 1.125rem/1 var(--display); color: var(--ink-muted); }
+.pg-tokens .rows .tok { min-width: 230px; text-align: start; white-space: normal; }
+/* The sort arrow leads a right-aligned label, so the label ends where its figures do. */
+.pg-tokens .rows th:not(.l) button { flex-direction: row-reverse; }
+.pg-tokens .rows :is(th, td):last-child { padding-inline-end: 0; }
+.pg-tokens .tok-name { color: var(--ink); font-weight: 600; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.pg-tokens .rows .lk { width: 22%; min-width: 200px; }
+.pg-tokens .lk-cell { display: flex; align-items: center; gap: 12px; }
+.pg-tokens .lk-cell b { flex: none; min-width: 66px; text-align: end; font: 600 1.125rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.pg-tokens .lk-cell b.none { color: var(--ink-muted); font-weight: 500; }
+/* Log track: stratum edges at $0.01, $0.10, $1 and $10 sit at 3/7 to 6/7 of a $0.00001 to $100 scale. */
+.pg-tokens .bar.log::before, .pg-tokens .bar.log::after { content: ""; position: absolute; inset-block: 0; width: calc(100% / 7); border-inline: 2px solid var(--plate); pointer-events: none; z-index: 1; }
+.pg-tokens .bar.log::before { inset-inline-start: calc(300% / 7 - 1px); }
+.pg-tokens .bar.log::after { inset-inline-start: calc(500% / 7 - 1px); }
+.pg-tokens .empty td { padding: 40px 12px; text-align: start; white-space: normal; }
+.pg-tokens .empty p { margin: 0 0 12px; color: var(--ink-2); }
+.pg-tokens .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; background: transparent; border: 1px solid var(--rule-strong); border-radius: 3px; color: var(--ink); font: 600 0.875rem/1 var(--sans); cursor: pointer; }
+@media (hover: hover) {
+  .pg-tokens .btn:hover { border-color: var(--accent); }
+}
+.pg-tokens .below { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; padding-top: 16px; }
+.pg-tokens .key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; color: var(--ink-2); font-size: 0.8125rem; }
+.pg-tokens .key li { display: flex; align-items: center; gap: 7px; }
+.pg-tokens .key i { width: 12px; height: 10px; border-radius: 1px; }
+.pg-tokens .notes { margin: 14px 0 0; color: var(--ink-muted); font-size: 0.8125rem; max-width: 58ch; text-wrap: pretty; }
+/* Medium: pools folds away before the table gets cramped. */
+@media (max-width: 1280px) {
+  .pg-tokens .rows .c-pools { display: none; }
+  .pg-tokens .rows .lk { min-width: 180px; }
+}
+@media (max-width: 860px), (pointer: coarse) {
+  .pg-tokens .filter input, .pg-tokens .pick select { height: 44px; font-size: 16px; }
+  .pg-tokens .btn { min-height: 44px; }
+}
+@media (max-width: 860px) {
+  /* A type is two lines: its name, arb value and share, then the rest. */
+  .pg-tokens .types, .pg-tokens .types tbody { display: block; }
+  .pg-tokens .types thead { display: none; }
+  .pg-tokens .types tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding-block: 6px; border-bottom: 1px solid var(--rule); }
+  .pg-tokens .types tr:last-child { border-bottom: 0; }
+  .pg-tokens .types tbody tr > * { order: 1; padding: 0; border: 0; font-size: 0.8125rem; }
+  .pg-tokens .types tbody tr > :is(th, .c-arb, .c-share) { order: 0; font-size: inherit; }
+  .pg-tokens .types tbody th { flex: 1 0 40%; }
+  .pg-tokens .types tr::after { content: ""; flex-basis: 100%; }
+  .pg-tokens .types th .link { position: relative; display: inline-block; padding-block: 5px; }
+  .pg-tokens .types th .link::after { content: ""; position: absolute; inset: -7px -32px -7px 0; }
+  .pg-tokens .types .c-share { width: auto; }
+  .pg-tokens .types .bar { display: none; }
+  .pg-tokens .types [data-label]::before { content: attr(data-label) " "; color: var(--ink-muted); }
+  .pg-tokens .filter { width: 100%; }
+  .pg-tokens .pick { display: grid; flex: 1 1 120px; }
+  .pg-tokens .showing { width: 100%; }
+  .pg-tokens .rows thead { display: none; }
+  .pg-tokens .rows, .pg-tokens .rows tbody { display: block; }
+  .pg-tokens .rows tbody tr { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px 8px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+  .pg-tokens .rows td { display: block; padding: 0; border: 0; text-align: start; }
+  .pg-tokens .rows .rk { grid-row: 1 / span 3; width: auto; padding: 8px 0 0; font-size: 1rem; }
+  .pg-tokens .rows :is(.lk, .tok) { width: auto; min-width: 0; }
+  .pg-tokens .lk-cell b { min-width: 118px; text-align: start; }
+  .pg-tokens .lk-cell b::after { content: " per $1,000"; color: var(--ink-muted); font: 400 0.8125rem/1 var(--sans); }
+  .pg-tokens .figs { display: flex !important; flex-wrap: wrap; gap: 4px 16px; color: var(--ink); font-size: 0.875rem; }
+  .pg-tokens .figs span::before { content: attr(data-label) " "; color: var(--ink-muted); }
+  .pg-tokens .rows .c-fig { display: none; }
+  .pg-tokens .rows .c-pools { display: none; }
+  .pg-tokens .empty td { grid-column: 1 / -1; padding: 18px 0; }
+}
+.pg-tokens .figs { display: none; }
+@media (forced-colors: active) {
+  .pg-tokens .bar i, .pg-tokens .key i { forced-color-adjust: none; }
+}

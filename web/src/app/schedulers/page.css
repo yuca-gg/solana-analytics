@@ -1,0 +1,48 @@
+/* Arb value by block scheduler: a dot plot of the rate per 1,000 leader slots and a share dumbbell, then every client in a table. */
+.pg-schedulers .tip-lk { display: flex; align-items: baseline; gap: 8px; margin: 8px 0; }
+.pg-schedulers .tip-lk b { font: 700 1.75rem/1 var(--display); }
+.pg-schedulers .tip-lk span { color: var(--ink-2); font-size: 0.8125rem; }
+/* The height the chart will draw at (its H), held from the first paint so nothing below it jumps. */
+.pg-schedulers .chart { position: relative; min-height: calc(104px + 40px * var(--n)); }
+@media (max-width: 850px) { .pg-schedulers .chart { min-height: calc(212px + 104px * var(--n)); } }
+.pg-schedulers .chart svg { display: block; width: 100%; overflow: visible; }
+.pg-schedulers .chart text { font-family: var(--sans); }
+.pg-schedulers .chart .ax { fill: var(--ink-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pg-schedulers .chart .ttl { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.pg-schedulers .chart .sub { fill: var(--ink-muted); font-size: 12px; }
+.pg-schedulers .chart .cl { fill: var(--ink); font-size: 14px; font-weight: 600; }
+.pg-schedulers .chart .cl-n { fill: var(--ink-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pg-schedulers .chart .val { fill: var(--ink-2); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pg-schedulers .chart .ref { fill: var(--ink-2); font-size: 12px; font-weight: 500; }
+.pg-schedulers .chart .hl { fill: var(--veil); }
+/* Text over hairlines keeps a plate-coloured halo so a gridline or the reference never cuts a word. */
+.pg-schedulers .chart .cl, .pg-schedulers .chart .cl-n, .pg-schedulers .chart .val, .pg-schedulers .chart .ref { paint-order: stroke; stroke: var(--plate); stroke-width: 4px; stroke-linejoin: round; }
+.pg-schedulers .tip { width: 260px; }
+/* Detail table. */
+.pg-schedulers table.sched { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pg-schedulers .sched th { padding: 0 12px 10px; color: var(--ink-muted); font-size: 0.8125rem; font-weight: 500; text-align: end; vertical-align: bottom; border-bottom: 1px solid var(--rule-strong); }
+.pg-schedulers .sched th:first-child, .pg-schedulers .sched td:first-child { text-align: start; padding-inline-start: 0; }
+.pg-schedulers .sched :is(th, td):last-child { padding-inline-end: 0; }
+.pg-schedulers .sched td { padding: 9px 12px; text-align: end; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.pg-schedulers .sched td:first-child { color: var(--ink); font-weight: 600; }
+.pg-schedulers .sched td.key-fig { font: 600 1.125rem/1 var(--display); }
+.pg-schedulers .sched tfoot td { border-bottom: 0; border-top: 1px solid var(--rule-strong); color: var(--ink-2); font-weight: 500; }
+.pg-schedulers .sched tfoot td:first-child { color: var(--ink-2); }
+.pg-schedulers .sched .group th { padding: 28px 0 10px; color: var(--ink-muted); font-size: 0.8125rem; font-weight: 500; text-align: start; border-bottom: 1px solid var(--rule-strong); }
+.pg-schedulers .sched .thin td:first-child { color: var(--ink-2); font-weight: 500; }
+.pg-schedulers .sched td.thin-fig { color: var(--ink-2); }
+.pg-schedulers .sched .pct { color: var(--ink-muted); }
+.pg-schedulers .notes { margin: 14px 0 0; color: var(--ink-muted); font-size: 0.8125rem; max-width: 58ch; text-wrap: pretty; }
+@media (max-width: 860px) {
+  .pg-schedulers .sched thead { display: none; }
+  .pg-schedulers .sched, .pg-schedulers .sched tbody, .pg-schedulers .sched tfoot { display: block; }
+  .pg-schedulers .sched tbody[hidden] { display: none; }
+  .pg-schedulers .sched .group { display: block; padding: 0; }
+  .pg-schedulers .sched .group th { display: block; padding: 24px 0 10px; }
+  .pg-schedulers .sched tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .pg-schedulers .sched tfoot tr { border-bottom: 0; border-top: 1px solid var(--rule-strong); }
+  .pg-schedulers .sched td, .pg-schedulers .sched tfoot td { display: block; padding: 0; border: 0; text-align: start; font-size: 0.875rem; }
+  .pg-schedulers .sched td:first-child { grid-column: 1 / -1; font-size: 1rem; }
+  .pg-schedulers .sched td[data-label]::before { content: attr(data-label) " "; color: var(--ink-muted); font: 400 0.8125rem/1 var(--sans); }
+  .pg-schedulers .sched td.key-fig { grid-column: 1 / -1; font-size: 1.125rem; }
+}

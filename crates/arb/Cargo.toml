@@ -1,0 +1,17 @@
+[package]
+name = "solana-analytics-arb"
+description = "Atomic arbitrage and wash-trading detection for confirmed Solana transactions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+# Decodes the `Program data:` log lines venues emit their fill events to.
+base64 = { workspace = true }
+solana-pubkey = { workspace = true }
+
+[lints]
+workspace = true

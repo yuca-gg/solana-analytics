@@ -1,0 +1,117 @@
+/* The methodology: a contents rail and the reading column. */
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+.pg-methodology .edition { display: flex; flex-wrap: wrap; gap: 6px 32px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--ink-muted); font-size: 0.875rem; }
+.pg-methodology .page-head { padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+.pg-methodology .edition b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The document: a contents rail at the leading edge, the reading column beside it. */
+.pg-methodology .doc { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); gap: 0 40px; padding-top: 32px; }
+.pg-methodology .toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; padding-bottom: 24px; }
+.pg-methodology .toc h2 { margin: 0 0 10px; font: 600 1.125rem/1.3 var(--display); color: var(--ink); }
+.pg-methodology .toc ol { margin: 0; padding: 0; list-style: none; border-inline-start: 1px solid var(--rule); }
+.pg-methodology .toc a { display: block; padding: 6px 0 6px 12px; margin-inline-start: -1px; border-inline-start: 2px solid transparent; color: var(--ink-2); font-size: 0.875rem; line-height: 1.35; text-decoration: none; }
+@media (hover: hover) {
+  .pg-methodology .toc a:hover { color: var(--ink); background: var(--veil-faint); }
+}
+.pg-methodology .toc a:focus-visible { outline-offset: -2px; }
+.pg-methodology .toc a[aria-current="location"] { color: var(--ink); border-inline-start-color: var(--accent); }
+.pg-methodology article { min-width: 0; }
+.pg-methodology article section { padding-block: 8px 48px; scroll-margin-top: 24px; }
+.pg-methodology article section + section { border-top: 1px solid var(--rule); padding-top: 32px; }
+.pg-methodology article h2 { margin: 0 0 16px; font: 600 1.875rem/1.1 var(--display); letter-spacing: -0.005em; text-wrap: balance; }
+.pg-methodology article h3 { margin: 32px 0 8px; font: 600 1.25rem/1.2 var(--display); color: var(--ink); text-wrap: balance; }
+.pg-methodology article p, .pg-methodology article li { max-width: var(--measure); color: var(--ink-2); font-size: 1rem; line-height: 1.6; text-wrap: pretty; }
+.pg-methodology article p { margin: 0 0 14px; }
+.pg-methodology article strong { color: var(--ink); font-weight: 600; }
+.pg-methodology code, .pg-methodology .mono { font-family: var(--mono); font-size: 0.8125em; letter-spacing: 0; color: var(--ink); overflow-wrap: anywhere; }
+.pg-methodology .nowrap { white-space: nowrap; }
+/* Definitions: term, then its API field in mono, then the meaning. */
+.pg-methodology dl.defs { margin: 8px 0 20px; max-width: var(--measure); }
+.pg-methodology .defs > div { padding: 12px 0; border-top: 1px solid var(--rule); }
+.pg-methodology .defs > div:last-child { border-bottom: 1px solid var(--rule); }
+.pg-methodology .defs dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 4px; color: var(--ink); font-weight: 600; }
+.pg-methodology .defs dt .f { font-weight: 400; color: var(--ink-muted); font-size: 0.875rem; }
+.pg-methodology .defs dt .f code { color: var(--ink-muted); }
+.pg-methodology .defs dd { margin: 0; color: var(--ink-2); line-height: 1.6; text-wrap: pretty; }
+.pg-methodology .defs dd + dd { margin-top: 6px; }
+.pg-methodology ul.plain { margin: 0 0 16px; padding-inline-start: 1.1em; }
+.pg-methodology ul.plain li { margin-bottom: 6px; padding-inline-start: 4px; }
+.pg-methodology ul.plain li::marker { color: var(--ink-muted); }
+/* Tables: small reference tables, tabular figures right-aligned. */
+.pg-methodology .ref { width: 100%; max-width: var(--measure); margin: 8px 0 20px; border-collapse: collapse; font-size: 0.9375rem; }
+.pg-methodology .ref caption { padding-bottom: 8px; color: var(--ink-muted); font-size: 0.875rem; text-align: start; }
+.pg-methodology .ref th { padding: 0 12px 8px 0; color: var(--ink-muted); font-weight: 500; font-size: 0.8125rem; text-align: start; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+.pg-methodology .ref td { padding: 10px 12px 10px 0; color: var(--ink-2); border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+.pg-methodology .ref td:first-child { color: var(--ink); font-weight: 500; }
+.pg-methodology .ref .r { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-methodology .ref th.r { text-align: end; }
+.pg-methodology .ref :is(th, td):last-child { padding-inline-end: 0; }
+/* Plates: the world's frame for figures (neatline, registration crosses, square corners). */
+.pg-methodology .plate { position: relative; margin: 20px 0 28px; max-width: 880px; background: var(--plate); border: 1px solid var(--rule); border-radius: 2px; padding: 24px 28px 20px; }
+.pg-methodology .plate figcaption, .pg-methodology .plate-foot { max-width: none; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--rule); color: var(--ink-muted); font-size: 0.875rem; line-height: 1.5; text-wrap: pretty; }
+.pg-methodology .plate figcaption { padding-inline-end: max(0px, 100% - 62ch); }
+/* keeps the rule full width, the text at a readable measure */
+/* The formula: terms over their units, set in the display face. */
+.pg-methodology .formula { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 18px; margin: 0; max-width: none; }
+.pg-methodology .formula .term { display: grid; gap: 4px; }
+.pg-methodology .formula .term b { font: 700 clamp(1.5rem, 1.1rem + 1.2vw, 2.25rem)/1.05 var(--display); color: var(--ink); white-space: nowrap; }
+.pg-methodology .formula .term span { color: var(--ink-muted); font-size: 0.8125rem; line-height: 1.3; }
+.pg-methodology .formula .term code { font-size: 0.75rem; color: var(--ink-muted); }
+.pg-methodology .formula .op { font: 500 clamp(1.5rem, 1.1rem + 1.2vw, 2.25rem)/1.05 var(--display); color: var(--ink-muted); }
+.pg-methodology .formula.small .term b, .pg-methodology .formula.small .op { font-size: clamp(1.25rem, 1rem + 0.8vw, 1.75rem); }
+/* Worked example. */
+.pg-methodology .ex-id { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 12px; align-items: center; margin-bottom: 16px; }
+.pg-methodology .ex-id .logo { grid-row: span 2; width: 36px; height: 36px; border-radius: 50%; background: var(--raised); object-fit: cover; box-shadow: 0 0 0 1px var(--veil); }
+.pg-methodology .ex-id b { font-weight: 600; font-size: 1.0625rem; color: var(--ink); }
+.pg-methodology .ex-id span { color: var(--ink-muted); font-size: 0.8125rem; }
+.pg-methodology .ex { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+.pg-methodology .ex th { padding: 10px 16px 10px 0; color: var(--ink); font-weight: 500; text-align: start; vertical-align: baseline; border-top: 1px solid var(--rule); width: 34%; }
+.pg-methodology .ex td { padding: 10px 0; color: var(--ink-2); border-top: 1px solid var(--rule); vertical-align: baseline; }
+.pg-methodology .ex td b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pg-methodology .ex td small { display: block; margin-top: 2px; color: var(--ink-muted); font-size: 0.8125rem; }
+.pg-methodology .ex tr.result th, .pg-methodology .ex tr.result td { border-top: 1px solid var(--rule-strong); padding-top: 14px; }
+.pg-methodology .ex tr.result td b { font: 700 1.75rem/1 var(--display); }
+.pg-methodology .calc { font-variant-numeric: tabular-nums; }
+/* Strata key: the one place a hue appears, naming a leakage class. */
+.pg-methodology .strata { display: grid; grid-template-columns: repeat(3, minmax(0, max-content)); gap: 10px 32px; margin: 8px 0 20px; padding: 0; list-style: none; }
+.pg-methodology .strata li { display: flex; align-items: baseline; gap: 10px; max-width: none; color: var(--ink-2); font-size: 0.9375rem; }
+.pg-methodology .strata i { flex: none; width: 14px; height: 10px; border-radius: 1px; translate: 0 1px; }
+/* Window diagram: one strip of buckets on a time axis, labels in HTML so they hold at any width. */
+/* div: a plate's corner cross is a .tl too. */
+.pg-methodology :where(div.tl) { position: relative; margin: 4px 0 0; }
+.pg-methodology .tl-top { position: relative; height: 54px; }
+.pg-methodology .tl-bot { position: relative; height: 44px; }
+.pg-methodology .tl-top, .pg-methodology .tl-bot { font-size: 0.8125rem; line-height: 1.25; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pg-methodology .tl-top span, .pg-methodology .tl-bot span { position: absolute; white-space: nowrap; }
+.pg-methodology .tl-top span { bottom: 18px; padding-inline: 8px; }
+.pg-methodology .tl-top span.end { padding-inline: 0 8px; }
+.pg-methodology .tl-bot span { top: 8px; }
+.pg-methodology .tl-top em, .pg-methodology .tl-bot em { display: block; font-style: normal; color: var(--ink-muted); font-size: 0.75rem; }
+.pg-methodology .tl-strip { position: relative; height: 44px; border-block: 1px solid var(--rule); }
+.pg-methodology .tl-b { position: absolute; inset-block: 6px; display: flex; align-items: center; justify-content: center; padding-inline: 10px; font-size: 0.8125rem; white-space: nowrap; overflow: hidden; border-radius: 2px; }
+.pg-methodology .tl-b.out { border: 1px dashed var(--ink-muted); color: var(--ink-muted); }
+.pg-methodology .tl-b.in { border: 1.5px solid var(--ink-2); background: color-mix(in oklab, var(--ink-2) 16%, transparent); color: var(--ink); font-weight: 500; }
+.pg-methodology .tl-mark { position: absolute; top: -54px; bottom: 0; width: 0; border-inline-start: 1.5px solid var(--ink); }
+.pg-methodology .tl-mark.cut { border-inline-start-style: dashed; }
+.pg-methodology .tl-win { position: absolute; top: -12px; height: 8px; border: 1.5px solid var(--ink-muted); border-bottom: 0; }
+.pg-methodology .cite { margin: 12px 0 20px; max-width: var(--measure); padding: 14px 16px; background: var(--plate); border: 1px solid var(--rule); border-radius: 2px; color: var(--ink); font-size: 0.9375rem; line-height: 1.6; }
+@media (max-width: 860px) {
+  .pg-methodology .doc { grid-template-columns: minmax(0, 1fr); padding-top: 24px; }
+  .pg-methodology .toc { position: static; max-height: none; overflow: visible; padding-bottom: 24px; margin-bottom: 8px; border-bottom: 1px solid var(--rule); }
+  .pg-methodology .toc a { min-height: 44px; display: flex; align-items: center; font-size: 1rem; }
+  .pg-methodology .plate { padding: 18px 14px 14px; }
+  .pg-methodology .ref :is(th, th.r) { white-space: normal; vertical-align: bottom; }
+  .pg-methodology .strata { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .pg-methodology .ex th, .pg-methodology .ex td { display: block; width: auto; padding: 0; border: 0; }
+  .pg-methodology .ex th { padding-top: 12px; border-top: 1px solid var(--rule); color: var(--ink-muted); font-size: 0.8125rem; }
+  .pg-methodology .ex td { padding: 2px 0 12px; }
+  .pg-methodology .ex tr.result th { padding-top: 14px; border-top: 1px solid var(--rule-strong); }
+  .pg-methodology .ex tr.result td { border: 0; padding-top: 2px; }
+  /* The bucket's number is under the strip and in the caption. */
+  .pg-methodology .tl-b { justify-content: start; padding-inline: 6px; font-size: 0.75rem; }
+  .pg-methodology .tl-b .nm { display: none; }
+}
+@media (forced-colors: active) {
+  .pg-methodology .strata i { forced-color-adjust: none; }
+}

@@ -1,0 +1,78 @@
+/* Searchers: concentration, how often they tip, the top searchers and the programs. The shared
+   figures are in arbs/page.css. */
+/* Cumulative shares: each column's track is the whole value. */
+.pg-searchers .conc { flex: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pg-searchers .conc li { display: grid; grid-template-rows: auto minmax(150px, 1fr) auto; justify-items: center; gap: 6px; }
+.pg-searchers .conc span { order: 3; color: var(--ink-muted); font-size: 0.8125rem; }
+.pg-searchers .conc b { order: 1; font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pg-searchers .conc div { order: 2; display: flex; align-items: end; width: min(48px, 100%); background: var(--veil); }
+.pg-searchers .conc i { width: 100%; background: var(--arb); border-radius: 3px 3px 0 0; }
+
+.pg-searchers .who { display: flex; align-items: center; gap: 4px; }
+.pg-searchers .c-who { font-weight: 400; }
+.pg-searchers .c-rank { width: 28px; color: var(--ink-muted); }
+.pg-searchers .programs .split { width: 22%; }
+.pg-searchers .programs .bar i { border-radius: 0 3px 3px 0; min-width: 1px; }
+
+/* A searcher's row opens a second one with the rest of its figures. */
+.pg-searchers .c-open { width: 1%; }
+.pg-searchers .c-open button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-block: -4px; padding: 0 10px; background: transparent; border: 1px solid var(--rule-strong); border-radius: 3px; color: var(--ink); font: 500 0.8125rem/1 var(--sans); cursor: pointer; }
+.pg-searchers .c-open svg { flex: none; color: var(--ink-muted); }
+.pg-searchers .c-open [aria-expanded="true"] svg { rotate: 180deg; }
+.pg-searchers .top-searchers tr.open > * { border-bottom-color: transparent; }
+/* The last row is a closed detail row, so the one above it drops its rule too. */
+.pg-searchers .top-searchers tr:nth-last-child(2) > * { border-bottom: 0; }
+.pg-searchers .detail td { padding: 4px 0 18px 38px; text-align: start; white-space: normal; }
+.pg-searchers .detail dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 32px; margin: 0; }
+.pg-searchers .detail dt { color: var(--ink-muted); font-size: 0.8125rem; line-height: 1.3; }
+.pg-searchers .detail dd { margin: 4px 0 0; }
+.pg-searchers .detail dd + dt { margin-top: 10px; }
+.pg-searchers .detail ol { margin: 0; padding: 0; list-style: none; }
+.pg-searchers .detail li { display: flex; justify-content: space-between; gap: 12px; }
+.pg-searchers .detail li > :first-child { overflow-wrap: anywhere; min-width: 0; }
+@media (hover: hover) {
+  .pg-searchers .c-open button:hover { background: var(--veil); }
+  .pg-searchers .detail:hover { background: none; }
+}
+@media (max-width: 720px) {
+  .pg-searchers .conc { gap: 4px; }
+  .pg-searchers .conc b { font-size: 0.8125rem; }
+}
+/* Beside the sidebar the tables need about 1,000px; below that each row is a card. */
+@media (max-width: 1280px) {
+  .pg-searchers .tbl thead, .pg-searchers .programs .split { display: none; }
+  .pg-searchers .tbl, .pg-searchers .tbl tbody { display: block; }
+  .pg-searchers .tbl tbody tr { display: grid; grid-template-columns: 24px auto minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .pg-searchers .tbl tbody tr[hidden] { display: none; }
+  .pg-searchers .tbl tbody tr:last-child, .pg-searchers .top-searchers tbody tr.open, .pg-searchers .top-searchers tbody tr:nth-last-child(2) { border-bottom: 0; }
+  .pg-searchers .tbl tbody tr > * { width: auto; padding: 0; border: 0; text-align: start; white-space: normal; }
+  .pg-searchers .tbl tbody .c-usd { font-size: 1rem; text-align: end; }
+  .pg-searchers .tbl td[data-label] { display: flex; justify-content: space-between; gap: 12px; grid-column: 2 / -1; font-size: 0.875rem; }
+  .pg-searchers .tbl td[data-label]::before { content: attr(data-label); color: var(--ink-muted); text-align: start; }
+  .pg-searchers .tbl tbody .c-open { grid-column: 2 / -1; }
+  .pg-searchers .c-open button { margin-block: 6px 0; }
+  .pg-searchers .programs tbody tr { grid-template-columns: auto minmax(0, 1fr); }
+  .pg-searchers .programs td[data-label] { grid-column: 1 / -1; }
+  .pg-searchers .tbl tbody .detail { display: block; padding: 0 0 16px 36px; }
+  .pg-searchers .tbl tbody .detail td { display: block; }
+  .pg-searchers .detail dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+}
+/* With room for it, the labelled figures sit three to a row. */
+@media (min-width: 721px) and (max-width: 1280px) {
+  .pg-searchers .top-searchers tbody tr:not(.detail) { grid-template-columns: 24px repeat(3, minmax(0, 1fr)); }
+  .pg-searchers .programs tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pg-searchers .top-searchers .c-usd { grid-column: 3 / -1; }
+  .pg-searchers .programs .c-usd { grid-column: 2 / -1; }
+  .pg-searchers .tbl td[data-label] { display: block; grid-column: auto; }
+  .pg-searchers .tbl td[data-label]::before { display: block; font-size: 0.8125rem; }
+  .pg-searchers .top-searchers td:nth-child(4), .pg-searchers .top-searchers td:nth-child(7) { grid-column: 2; }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .pg-searchers .c-open button { min-height: 44px; }
+  .pg-searchers .who a { padding-block: 14px; }
+  .pg-searchers .detail li .link { padding-block: 12px; }
+  .pg-searchers .detail li:has(.link) { min-height: 44px; align-items: center; }
+}
+@media (forced-colors: active) {
+  .pg-searchers .conc i { forced-color-adjust: none; }
+}

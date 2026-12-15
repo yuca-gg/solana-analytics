@@ -1,0 +1,2336 @@
+openapi: 3.1.0
+info:
+  title: Long Tail MEV Atlas API
+  version: 1.0.0
+  summary: Read-only arbitrage leakage metrics for long-tail Solana tokens.
+  description: |
+    Public, read-only API behind the Long Tail MEV Atlas. Atomic arbitrage and same-pool
+    wash trading are classified block by block for the whole chain, and these endpoints serve
+    precomputed aggregates of them.
+
+    ## Definitions
+
+    - **Base mints**: SOL (wSOL), USDC, USDT, USD1, USDS. Stablecoins are USDC, USDT, USD1 and USDS.
+    - **Long-tail token**: any non-base mint that CoinGecko does not tie to a major coin. A mint
+      is not long tail when CoinGecko maps it to a coin that is a stablecoin (yield-bearing ones
+      included), a wrapped, bridged or crypto-backed asset (cbBTC, Wormhole WETH, zBTC...), a
+      liquid staking token (jitoSOL, mSOL...), a tokenized stock or fund (xStocks, PreStocks, Ondo, Backpack Securities...), or
+      one of the top 200 coins by market cap. The top 200 counts either CoinGecko ranking: the
+      default one leaves out rehypothecated coins, which are backed by coins it already counts
+      (JLP), and the other includes them. CoinGecko's category lists decide all but the last
+      (`/meta` `long_tail` lists them); a coin in several takes the first reason in that order. A
+      coin on several chains that is native to another one, or has a chain of its own, is
+      `wrapped` too when no list or rank decides it: its Solana mint is a bridged version
+      (Dogelon Mars). A mint CoinGecko has no coin for is long tail, except 24 mints listed one by
+      one in `crates/api/src/longtail.rs`: 21 tokenized stocks and funds of Backpack Securities,
+      which carry the issuer's on-chain authorities, and 3 wrapped coins (NEAR, Monero, Cardano).
+      The reference lists are
+      refreshed daily (`/meta` `long_tail.refreshed_at`); tokens near rank 200 can move across
+      the cut from one day to the next.
+    - **Name match** (`copy_of`): a mint CoinGecko has no coin for whose name and symbol (trimmed,
+      case ignored) are both those of a coin CoinGecko lists (`/coins/list`, refreshed with the
+      reference lists). It says nothing about intent: the mint can be a bridged version CoinGecko
+      has not mapped, an unrelated token with a common name, or an imitation. These mints stay in
+      every list and count like any long-tail token.
+    - **Arb**: an atomic arbitrage transaction: its fee payer nets exactly one base mint positive and
+      zero on every other mint, across at least 2 decoded DEX swap legs on distinct pools. The fee
+      payer is the searcher. The profit is always in a base mint.
+    - **An arb's token**: the non-base mint with the largest gross flow in the arb (the sum of
+      the absolute token-balance changes across all owners; ties break on the greater base58 mint,
+      `exploited_token` in `crates/arb`). Every arb counts toward
+      exactly one token. Arbs that only cycle base mints have no token and are excluded everywhere.
+    - **Counted swap leg**: a successful swap leg of the token with exactly one base-mint side and a
+      base-side amount above 0. Only counted legs make volume.
+    - **Wash volume**: counted legs that belong to a same-pool round trip (one transaction buys and
+      sells the token on a single pool). Excluded from `volume_usd` and reported in
+      `wash_volume_usd`.
+    - **USD conversion**: an arb's SOL profit converts at the SOL/USD price stamped on the arb
+      when it was recorded (an arb without a stamp adds 0). SOL volume converts at the bucket's price:
+      the mean of the SOL/USD stamps on the bucket's blocks. Stablecoins count at 1 USD per unit.
+    - **Leakage rate**: `arb_value_usd / volume_usd * 1000`, the USD arbitrageurs took per 1,000 USD
+      of non-wash volume. Computed from unrounded sums, then rounded.
+
+    ## Windows
+
+    `window` is a wall-clock window: `1h`, `24h`, `7d` or `30d` (default `24h`). Data is stored in
+    buckets of a fixed number of slots (`bucket_slots` in `/meta`). The server takes "now" as the
+    block time of the newest slot (`as_of`) and resolves the window to the whole buckets whose start
+    time falls in `[now - window, now]`, using block times. The newest bucket is still filling and is
+    included up to `as_of`. Since slot time varies, the covered span differs from the nominal window;
+    every windowed response says exactly what it covers in its `window` object.
+
+    ## Encodings
+
+    - USD amounts: JSON numbers rounded to 2 decimal places.
+    - Rates and shares: JSON numbers rounded to 2 decimal places.
+    - Atomic token amounts: decimal strings (they can exceed 2^53).
+    - Mints, pools, signatures and wallets: base58 strings.
+    - Times: ISO-8601 UTC with second precision (Solana block times are whole seconds).
+
+    ## Examples
+
+    Every example in this document is synthetic: round numbers and placeholder base58 keys starting
+    with `ExampLe`. None is a measurement. Real public mints (wSOL, USDC) appear only where a base
+    mint is meant.
+  license:
+    name: MIT OR Apache-2.0
+    identifier: MIT OR Apache-2.0
+servers:
+  - url: /public/v1
+    description: Relative to the host serving the API.
+security:
+  - {}
+  - apiKey: []
+tags:
+  - name: meta
+    description: What data is available.
+  - name: tokens
+    description: Per-token leakage metrics.
+  - name: schedulers
+    description: Leakage by block scheduler client.
+  - name: apps
+    description: Leakage of each trading app's order flow.
+  - name: arbs
+    description: The window's arbs, added up and one by one.
+  - name: searchers
+    description: Who pays for the arbs, and the programs they run.
+  - name: validators
+    description: Arb value per block leader.
+  - name: markets
+    description: Pools and DEX pairs where arbs happen.
+paths:
+  /meta:
+    get:
+      tags: [meta]
+      operationId: getMeta
+      summary: Available windows, data freshness and coverage
+      description: |
+        The windows the API serves with their volume floors, the bucket size, the newest slot
+        (`as_of`), the oldest data still covered, and the parameters of the long-tail rule.
+        Takes no parameters.
+      responses:
+        '200':
+          description: Metadata.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetaResponse' }
+              examples:
+                synthetic:
+                  summary: Example only, synthetic values
+                  value:
+                    as_of: { slot: 400000000, time: '2026-01-02T00:00:00Z' }
+                    bucket_slots: 9000
+                    coverage_start: { epoch: 900, slot: 388800000, time: '2025-12-01T00:00:00Z' }
+                    windows:
+                      - { window: 1h, seconds: 3600, volume_floor_usd: 417 }
+                      - { window: 24h, seconds: 86400, volume_floor_usd: 10000 }
+                      - { window: 7d, seconds: 604800, volume_floor_usd: 70000 }
+                      - { window: 30d, seconds: 2592000, volume_floor_usd: 300000 }
+                    long_tail:
+                      top_market_cap: 200
+                      excluded_categories:
+                        - { coingecko_category: stablecoins, reason: stablecoin }
+                        - { coingecko_category: yield-bearing-stablecoins, reason: stablecoin }
+                        - { coingecko_category: wrapped-tokens, reason: wrapped }
+                        - { coingecko_category: bridged-tokens, reason: wrapped }
+                        - { coingecko_category: asset-backed-tokens, reason: wrapped }
+                        - { coingecko_category: liquid-staking-tokens, reason: liquid_staking }
+                        - { coingecko_category: liquid-staked-sol, reason: liquid_staking }
+                        - { coingecko_category: liquid-restaked-sol, reason: liquid_staking }
+                        - { coingecko_category: xstocks-ecosystem, reason: tokenized_asset }
+                        - { coingecko_category: ondo-tokenized-assets, reason: tokenized_asset }
+                        - { coingecko_category: backpack-securities-ecosystem, reason: tokenized_asset }
+                        - { coingecko_category: tokenized-pre-ipo-stocks, reason: tokenized_asset }
+                      refreshed_at: '2026-01-01T12:00:00Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /tokens:
+    get:
+      tags: [tokens]
+      operationId: listTokens
+      summary: Long-tail token ranking
+      description: |
+        One row per long-tail token whose `volume_usd` in the window is at or above the window's
+        volume floor (`volume_floor_usd`). Tokens that are not long tail (stablecoins, wrapped and
+        bridged assets, liquid staking tokens, tokenized stocks and funds, the top 200 by market
+        cap) are left out of the rows,
+        `total` and paging. Sorted descending by `sort`, ties broken by `mint` ascending. Paginated
+        with an opaque cursor; `total` is the number of long-tail tokens that pass the floor, so a
+        client can show "top N of M".
+
+        A token first seen since CoinGecko last answered stays out of the ranking until it can be
+        classified. Until the first classification after a start, the endpoint answers
+        `unavailable`.
+
+        Pages are computed against the data current at each request. When a newer slot lands
+        between two page requests, a row can move across the page boundary; `as_of` and `window` on
+        each page say which data it reflects.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+        - name: sort
+          in: query
+          required: false
+          description: |
+            Column to rank by, always descending. `leakage_rate` (default), `arb_value_usd`,
+            `volume_usd`, `arb_count`, `unique_searchers` or `pool_count`.
+          schema:
+            type: string
+            enum: [leakage_rate, arb_value_usd, volume_usd, arb_count, unique_searchers, pool_count]
+            default: leakage_rate
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: |
+            Opaque cursor from a previous page's `next_cursor`. Only valid with the same `window`
+            and `sort` it was issued for; any other value is rejected with `invalid_parameter`.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,256}$'
+      responses:
+        '200':
+          description: One page of the ranking.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenListResponse' }
+              examples:
+                synthetic:
+                  summary: Example only, synthetic values
+                  value:
+                    as_of: { slot: 400000000, time: '2026-01-02T00:00:00Z' }
+                    window:
+                      requested: 24h
+                      first_slot: 399600000
+                      last_slot: 400000000
+                      start_time: '2026-01-01T00:20:00Z'
+                      end_time: '2026-01-02T00:00:00Z'
+                      covered_seconds: 85200
+                      partial: false
+                    volume_floor_usd: 10000
+                    sort: leakage_rate
+                    total: 1200
+                    next_cursor: ExampLeCursor2
+                    tokens:
+                      - mint: ExampLeTokenMintAAA111111111111111111111111
+                        leakage_rate: 5.00
+                        arb_value_usd: 1000.00
+                        volume_usd: 200000.00
+                        wash_volume_usd: 50000.00
+                        arb_count: 400
+                        unique_searchers: 20
+                        pool_count: 6
+                        dex_count: 4
+                        arb_count_by_legs: { two: 300, three: 80, four_plus: 20 }
+                        arb_value_usd_by_profit_mint: { sol: 800.00, stablecoin: 200.00 }
+                        coingecko_coin_id: example-coin
+                        copy_of: null
+                      - mint: ExampLeTokenMintBBB111111111111111111111111
+                        leakage_rate: 2.00
+                        arb_value_usd: 100.00
+                        volume_usd: 50000.00
+                        wash_volume_usd: 0.00
+                        arb_count: 50
+                        unique_searchers: 5
+                        pool_count: 2
+                        dex_count: 2
+                        arb_count_by_legs: { two: 50, three: 0, four_plus: 0 }
+                        arb_value_usd_by_profit_mint: { sol: 100.00, stablecoin: 0.00 }
+                        coingecko_coin_id: null
+                        copy_of:
+                          coingecko_coin_id: example-coin
+                          name: Example Coin
+                          symbol: EXC
+                          holders: 20
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /tokens/{mint}:
+    get:
+      tags: [tokens]
+      operationId: getToken
+      summary: One token's summary and its pools
+      description: |
+        The same summary as a ranking row, for any non-base token with recorded activity, whether
+        or not it passes the volume floor (`passes_volume_floor` says) and whether or not it is
+        long tail (`classification` says), plus every pool the token traded in during the window.
+        A token appears in `/tokens` only when it passes the floor and `classification.long_tail`
+        is true.
+      parameters:
+        - $ref: '#/components/parameters/Mint'
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: Token summary and pools.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenDetailResponse' }
+              examples:
+                synthetic:
+                  summary: Example only, synthetic values
+                  value:
+                    as_of: { slot: 400000000, time: '2026-01-02T00:00:00Z' }
+                    window:
+                      requested: 24h
+                      first_slot: 399600000
+                      last_slot: 400000000
+                      start_time: '2026-01-01T00:20:00Z'
+                      end_time: '2026-01-02T00:00:00Z'
+                      covered_seconds: 85200
+                      partial: false
+                    volume_floor_usd: 10000
+                    passes_volume_floor: true
+                    classification:
+                      long_tail: true
+                      reason: null
+                      coingecko_coin_id: null
+                      copy_of: null
+                    token:
+                      mint: ExampLeTokenMintAAA111111111111111111111111
+                      leakage_rate: 5.00
+                      arb_value_usd: 1000.00
+                      volume_usd: 200000.00
+                      wash_volume_usd: 50000.00
+                      arb_count: 400
+                      unique_searchers: 20
+                      pool_count: 2
+                      dex_count: 2
+                      arb_count_by_legs: { two: 300, three: 80, four_plus: 20 }
+                      arb_value_usd_by_profit_mint: { sol: 800.00, stablecoin: 200.00 }
+                    pools:
+                      - pool: ExampLePooLAAA11111111111111111111111111111
+                        dex: raydium-cpmm
+                        swaps: 3000
+                        volume_usd: 150000.00
+                      - pool: ExampLePooLBBB11111111111111111111111111111
+                        dex: meteora-dlmm
+                        swaps: 1000
+                        volume_usd: 50000.00
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/UnknownToken' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /tokens/{mint}/series:
+    get:
+      tags: [tokens]
+      operationId: getTokenSeries
+      summary: One token's metrics per bucket
+      description: |
+        One point per bucket in the resolved window, oldest first, contiguous: a bucket with no
+        activity is present with zeros. The last point is the bucket still filling, up to `as_of`.
+        Leakage per bucket is not served; derive it as `arb_value_usd / volume_usd * 1000` when
+        `volume_usd` is above 0.
+      parameters:
+        - $ref: '#/components/parameters/Mint'
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: Time series.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenSeriesResponse' }
+              examples:
+                synthetic:
+                  summary: Example only, synthetic values (window shortened to two buckets)
+                  value:
+                    as_of: { slot: 400000000, time: '2026-01-02T00:00:00Z' }
+                    window:
+                      requested: 1h
+                      first_slot: 399987000
+                      last_slot: 400000000
+                      start_time: '2026-01-01T23:13:00Z'
+                      end_time: '2026-01-02T00:00:00Z'
+                      covered_seconds: 2820
+                      partial: false
+                    mint: ExampLeTokenMintAAA111111111111111111111111
+                    bucket_slots: 9000
+                    points:
+                      - bucket_start_slot: 399987000
+                        bucket_start_time: '2026-01-01T23:13:00Z'
+                        arb_value_usd: 20.00
+                        volume_usd: 4000.00
+                        wash_volume_usd: 1000.00
+                        arb_count: 10
+                      - bucket_start_slot: 399996000
+                        bucket_start_time: '2026-01-01T23:45:00Z'
+                        arb_value_usd: 10.00
+                        volume_usd: 2000.00
+                        wash_volume_usd: 0.00
+                        arb_count: 5
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/UnknownToken' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /tokens/{mint}/arbs:
+    get:
+      tags: [tokens]
+      operationId: getTokenArbs
+      summary: Latest arbs of one token
+      description: |
+        The most recent arbs attributed to the token, newest first (by slot, then by signature
+        descending: an arb's position in its block is not stored). Takes no window: it reads
+        the latest arbs in the retained history, so the response carries `as_of` but no `window`.
+        An empty list means no arb in retained history.
+      parameters:
+        - $ref: '#/components/parameters/Mint'
+        - name: limit
+          in: query
+          required: false
+          description: Number of arbs to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Latest arbs.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenArbsResponse' }
+              examples:
+                synthetic:
+                  summary: Example only, synthetic values
+                  value:
+                    as_of: { slot: 400000000, time: '2026-01-02T00:00:00Z' }
+                    mint: ExampLeTokenMintAAA111111111111111111111111
+                    arbs:
+                      - signature: ExampLeSignatureAAA11111111111111111111111111111111111111111111111111111111111111111111
+                        slot: 399999990
+                        time: '2026-01-01T23:59:58Z'
+                        profit_mint: So11111111111111111111111111111111111111112
+                        profit_atomic: '10000000'
+                        profit_usd: 2.00
+                        legs: 2
+                      - signature: ExampLeSignatureBBB11111111111111111111111111111111111111111111111111111111111111111111
+                        slot: 399999900
+                        time: '2026-01-01T23:59:39Z'
+                        profit_mint: EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
+                        profit_atomic: '5000000'
+                        profit_usd: 5.00
+                        legs: 3
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/UnknownToken' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /schedulers:
+    get:
+      tags: [schedulers]
+      operationId: listSchedulers
+      summary: Long-tail arb value per block scheduler client
+      description: |
+        One row per block scheduler client seen as leader in the window, sorted by `leader_slots`
+        descending. Only arbs whose token is long tail count (the same rule as `/tokens`, without
+        the volume floor: every arb token in the window is classified); arbs on stablecoins,
+        wrapped and bridged assets, liquid staking tokens, tokenized stocks and funds and top-200
+        coins are left out of
+        `arb_value_usd` and its shares. An arb's value goes to the client of the leader that
+        produced the block containing it. Until the first classification after a start, the
+        endpoint answers `unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: Scheduler breakdown.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SchedulerListResponse' }
+              examples:
+                synthetic:
+                  summary: Example only, synthetic values
+                  value:
+                    as_of: { slot: 400000000, time: '2026-01-02T00:00:00Z' }
+                    window:
+                      requested: 24h
+                      first_slot: 399600000
+                      last_slot: 400000000
+                      start_time: '2026-01-01T00:20:00Z'
+                      end_time: '2026-01-02T00:00:00Z'
+                      covered_seconds: 85200
+                      partial: false
+                    schedulers:
+                      - client: Jito Labs
+                        leader_slots: 300000
+                        leader_slot_share: 75.00
+                        arb_value_usd: 30000.00
+                        arb_value_share: 75.00
+                        usd_per_1000_leader_slots: 100.00
+                      - client: Firedancer
+                        leader_slots: 100000
+                        leader_slot_share: 25.00
+                        arb_value_usd: 10000.00
+                        arb_value_share: 25.00
+                        usd_per_1000_leader_slots: 100.00
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /apps:
+    get:
+      tags: [apps]
+      operationId: listApps
+      summary: Long-tail volume and arb value per trading app
+      description: |
+        One row per trading app (Axiom, Phantom, Padre...) whose users traded long-tail tokens in the
+        window, sorted by `volume_usd` descending. A transaction belongs to the app whose fee wallet it
+        paid; one that paid two apps belongs to neither. An app's arb value is the profit of the
+        back-runs that followed its users' trades in the same batch of block data: value the trades
+        left in the pools, not money taken from the app or its users.
+
+        Only arbs whose token is long tail count, with the same rule as `/schedulers` (no volume
+        floor). Until the first classification after a start, the endpoint answers `unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: Apps, largest volume first.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppListResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /arbs:
+    get:
+      tags: [arbs]
+      operationId: listTopArbs
+      summary: Largest arbs of the window
+      description: |
+        The arbs with the highest `profit_usd` in the window, ties broken by signature ascending.
+
+        Only arbs whose token is long tail count, with the same rule as `/schedulers` (no volume
+        floor). Until the first classification after a start, the endpoint answers `unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+        - name: limit
+          in: query
+          required: false
+          description: Number of arbs to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Largest arbs.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TopArbsResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /arbs/feed:
+    get:
+      tags: [arbs]
+      operationId: getArbFeed
+      summary: Latest arbs as they land
+      description: |
+        The long-tail arbs of the last `span_seconds` before `as_of` whose profit is at least
+        `min_profit_usd`, in the order they landed, each with the trade it back-ran when there is
+        one. Without `cursor`, the latest `limit` of them. With the `next_cursor` of an earlier
+        answer, only the arbs added since, oldest first, so a client can follow the chain by asking
+        again every few seconds. A cursor the server no longer knows (older than the span, or from
+        before a restart) answers as if there were none: match arbs by `signature`.
+
+        `as_of` is the last block read. When it is not recent, the data behind the API is a saved
+        copy and the feed does not move. Only arbs whose token is long tail count, with the same
+        rule as `/schedulers`. An arb whose token is not classified yet is left out until it is.
+        Until the first read after a start, the endpoint answers `unavailable`.
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of an earlier answer.
+          schema: { type: string, maxLength: 64 }
+        - name: limit
+          in: query
+          required: false
+          description: Number of arbs to return at most.
+          schema: { type: integer, minimum: 1, maximum: 2000, default: 50 }
+      responses:
+        '200':
+          description: The arbs, oldest first.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArbFeedResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /arbs/summary:
+    get:
+      tags: [arbs]
+      operationId: getArbSummary
+      summary: Totals and distributions of the window's arbs
+      description: |
+        The window's arbs added up and split four ways: over time, by size, by how soon after its
+        trigger a back-run landed, and by how concentrated the searchers are. It names the 25 largest searchers, and splits all the arb value by class of token.
+
+        Only arbs whose token is long tail count, with the same rule as `/schedulers` (no volume
+        floor). Until the first classification after a start, the endpoint answers `unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: Arb summary.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArbSummaryResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /arbs/landing:
+    get:
+      tags: [arbs]
+      operationId: getArbLanding
+      summary: Arbs with and without a recorded Jito tip
+      description: |
+        The arbs of `/arbs/summary` split by whether the transaction paid a Jito tip: in total, over
+        time, by size and by distance from the trigger, and split again by the share of the profit
+        its recorded costs took. `tipped` and `untipped` add up to the summary's figures.
+
+        Only payments to Jito's tip accounts are recorded as tips. An `untipped` arb has no recorded
+        Jito tip: it may have paid another landing service, which is not recorded.
+
+        Only arbs whose token is long tail count, with the same rule as `/schedulers` (no volume
+        floor). Until the first classification after a start, the endpoint answers `unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: How the arbs landed.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArbLandingResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /arbs/{slot}/{signature}:
+    get:
+      tags: [arbs]
+      operationId: getArb
+      summary: One arb, swap by swap
+      description: |
+        Any recorded arb whose token is long tail, whatever its size or age: what `/arbs` says of
+        it, who paid for it, its program, its block's leader, its recorded costs one by one, its
+        swaps with their amounts, and the trade it followed.
+
+        Takes no window, so the response carries `as_of` but no `window`.
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          description: Slot of the arb's block.
+          schema: { type: integer, minimum: 0 }
+        - name: signature
+          in: path
+          required: true
+          description: The arb's transaction signature, base58.
+          schema: { $ref: '#/components/schemas/Signature' }
+      responses:
+        '200':
+          description: The arb.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArbDetailResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/UnknownArb' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /searchers:
+    get:
+      tags: [searchers]
+      operationId: listSearchers
+      summary: The largest searchers and the programs they run
+      description: |
+        The 100 fee payers with the most long-tail arb value, each with the program, tokens and DEXes
+        most of its value went through, and the 50 programs with the most. The first 25 are the
+        summary's `top_searchers`, with the same figures.
+
+        Only arbs whose token is long tail count, with the same rule as `/schedulers` (no volume
+        floor). Until the first classification after a start, the endpoint answers `unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: Searchers and programs, largest first.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearcherListResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /validators:
+    get:
+      tags: [validators]
+      operationId: listValidators
+      summary: Long-tail arb value per block leader
+      description: |
+        Every validator that led a block in the window, with the long-tail arbs in its blocks, its
+        scheduler client, place, stake and the name it gives itself on chain. The rows add up to the
+        figures of `/schedulers`.
+
+        An arb's value is what it made from the pools in a block this validator led, not money the
+        validator received. Validators with few `leader_slots` have noisy rates: rank
+        `arb_value_per_1k_slots_usd` only above a minimum number of slots.
+
+        Only arbs whose token is long tail count, with the same rule as `/schedulers` (no volume
+        floor). Until the first classification after a start, the endpoint answers `unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: Every leader, most arb value first.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidatorListResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /markets:
+    get:
+      tags: [markets]
+      operationId: getMarkets
+      summary: Pools and DEX pairs where long-tail arbs happen
+      description: |
+        The pools with the most arb value, and for two-leg arbs the DEX bought on against the DEX sold
+        on.
+
+        Only arbs whose token is long tail count, with the same rule as `/schedulers` (no volume
+        floor). Until the first classification after a start, the endpoint answers `unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Window'
+      responses:
+        '200':
+          description: Pools and DEX pairs.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/Cache-Control' }
+            Age: { $ref: '#/components/headers/Age' }
+            X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+            X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarketsResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        Optional. Without a key the limit is 30 requests per minute per client IP; with a key it is
+        300 per minute per key (3,000 for the Atlas' own key). An unknown key is rejected with
+        `invalid_api_key`, never downgraded to keyless.
+
+  parameters:
+    Window:
+      name: window
+      in: query
+      required: false
+      description: Wall-clock window to aggregate over. See "Windows" in the API description.
+      schema:
+        $ref: '#/components/schemas/WindowName'
+    Mint:
+      name: mint
+      in: path
+      required: true
+      description: |
+        The token's mint, base58. Must decode to exactly 32 bytes, else `invalid_mint` (400).
+      schema:
+        $ref: '#/components/schemas/Pubkey'
+
+  headers:
+    Cache-Control:
+      description: |
+        `public, max-age=<seconds>`. The aggregate is cached for that long; the value is set per
+        endpoint and window.
+      schema:
+        type: string
+        pattern: '^public, max-age=[0-9]+$'
+    Age:
+      description: Seconds since the cached aggregate was computed.
+      schema:
+        type: integer
+        minimum: 0
+    X-RateLimit-Limit:
+      description: Requests allowed per minute for this caller's tier (30, 300 or 3,000).
+      schema:
+        type: integer
+        minimum: 1
+    X-RateLimit-Remaining:
+      description: Requests left in the current minute for this caller.
+      schema:
+        type: integer
+        minimum: 0
+    Retry-After:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 1
+
+  responses:
+    BadRequest:
+      description: |
+        A parameter is invalid. `invalid_window` for a `window` outside the enum, `invalid_mint`
+        for a path mint that is not base58 or does not decode to 32 bytes, `invalid_parameter` for
+        any other parameter outside its allowed values (including a cursor issued for another
+        `window` or `sort`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            synthetic:
+              summary: Example only
+              value:
+                error: { code: invalid_window, message: "window must be one of 1h, 24h, 7d, 30d" }
+    Unauthorized:
+      description: The `X-API-Key` header is present but not a known key (`invalid_api_key`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            synthetic:
+              summary: Example only
+              value:
+                error: { code: invalid_api_key, message: unknown API key }
+    UnknownToken:
+      description: |
+        `unknown_token`: the mint has no counted swap leg and no arb anywhere in the retained
+        history (from `/meta` `coverage_start` to `as_of`), or it is a base mint (SOL, USDC, USDT,
+        USD1, USDS), which volume is measured in rather than a token. A known token that was quiet in the requested window is not an error: it
+        returns zeros.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            synthetic:
+              summary: Example only
+              value:
+                error: { code: unknown_token, message: no recorded activity for this mint }
+    UnknownArb:
+      description: |
+        `unknown_arb`: no recorded arb has this slot and signature, or its token is not long tail.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            synthetic:
+              summary: Example only
+              value:
+                error: { code: unknown_arb, message: no recorded long-tail arb in this slot with this signature }
+    RateLimited:
+      description: The caller exceeded its per-minute limit (`rate_limited`).
+      headers:
+        Retry-After: { $ref: '#/components/headers/Retry-After' }
+        X-RateLimit-Limit: { $ref: '#/components/headers/X-RateLimit-Limit' }
+        X-RateLimit-Remaining: { $ref: '#/components/headers/X-RateLimit-Remaining' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            synthetic:
+              summary: Example only
+              value:
+                error: { code: rate_limited, message: "rate limit exceeded, retry later" }
+    InternalError:
+      description: An unexpected server error (`internal`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            synthetic:
+              summary: Example only
+              value:
+                error: { code: internal, message: internal error }
+    Unavailable:
+      description: |
+        The data store, the aggregates or the long-tail classification (CoinGecko) are temporarily
+        unavailable (`unavailable`). Clients should fall back to cached data.
+      headers:
+        Retry-After: { $ref: '#/components/headers/Retry-After' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            synthetic:
+              summary: Example only
+              value:
+                error: { code: unavailable, message: data temporarily unavailable }
+
+  schemas:
+    Pubkey:
+      type: string
+      description: A 32-byte Solana public key (mint, pool or wallet), base58.
+      pattern: '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
+      examples: [ExampLeTokenMintAAA111111111111111111111111]
+
+    Signature:
+      type: string
+      description: A 64-byte transaction signature, base58.
+      pattern: '^[1-9A-HJ-NP-Za-km-z]{64,88}$'
+
+    Usd:
+      type: number
+      description: An amount in US dollars, rounded to 2 decimal places.
+      minimum: 0
+
+    Time:
+      type: string
+      format: date-time
+      description: ISO-8601 UTC time with second precision, e.g. `2026-01-01T00:00:00Z`.
+
+    WindowName:
+      type: string
+      enum: ['1h', '24h', '7d', '30d']
+      default: 24h
+      description: |
+        Nominal window length: `1h` (3,600 s), `24h` (86,400 s), `7d` (604,800 s), `30d`
+        (2,592,000 s).
+
+    AsOf:
+      type: object
+      description: The newest slot the data includes and its block time. "Now" for window resolution.
+      required: [slot, time]
+      properties:
+        slot:
+          type: integer
+          minimum: 0
+          description: Newest slot with data.
+        time:
+          $ref: '#/components/schemas/Time'
+          description: Block time of `slot`.
+
+    Window:
+      type: object
+      description: |
+        What the requested window resolved to. The window spans the whole buckets whose start time
+        falls in `[as_of.time - window, as_of.time]`, the newest bucket included up to `as_of`.
+      required: [requested, first_slot, last_slot, start_time, end_time, covered_seconds, partial]
+      properties:
+        requested:
+          $ref: '#/components/schemas/WindowName'
+          description: The window the request asked for (or the default `24h`).
+        first_slot:
+          type: integer
+          minimum: 0
+          description: Start slot of the oldest bucket in the window.
+        last_slot:
+          type: integer
+          minimum: 0
+          description: Last slot included; equals `as_of.slot`.
+        start_time:
+          $ref: '#/components/schemas/Time'
+          description: Block time of the first block produced in the oldest bucket.
+        end_time:
+          $ref: '#/components/schemas/Time'
+          description: Block time of `last_slot`; equals `as_of.time`.
+        covered_seconds:
+          type: integer
+          minimum: 0
+          description: |
+            `end_time - start_time` in seconds: the span the data covers. Usually a little
+            under the nominal window, since the window holds whole buckets only.
+        partial:
+          type: boolean
+          description: |
+            True when the retained history starts after `as_of.time - window`, so the window holds
+            fewer buckets than full history would give (e.g. `30d` before 30 days of data exist).
+            Compare `covered_seconds` with the nominal length to see how much is missing.
+
+    WindowInfo:
+      type: object
+      description: One window the API serves.
+      required: [window, seconds, volume_floor_usd]
+      properties:
+        window:
+          $ref: '#/components/schemas/WindowName'
+        seconds:
+          type: integer
+          minimum: 1
+          description: Nominal length of the window in seconds.
+        volume_floor_usd:
+          type: number
+          minimum: 0
+          description: |
+            Minimum `volume_usd` for a token to appear in the `/tokens` ranking for this window:
+            10,000 USD per 24 hours, prorated to the window length and rounded to whole dollars
+            (417 for `1h`, 10,000 for `24h`, 70,000 for `7d`, 300,000 for `30d`).
+
+    MetaResponse:
+      type: object
+      required: [as_of, bucket_slots, coverage_start, windows, long_tail]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        bucket_slots:
+          type: integer
+          minimum: 1
+          description: |
+            Slots per storage bucket, the resolution of windows and series. Its duration in seconds
+            depends on slot time, which varies; derive it from `/tokens/{mint}/series` bucket times.
+        coverage_start:
+          type: object
+          description: The oldest data still covered. Nothing older is served.
+          required: [epoch, slot, time]
+          properties:
+            epoch:
+              type: integer
+              minimum: 0
+              description: Epoch containing `slot`.
+            slot:
+              type: integer
+              minimum: 0
+              description: Start slot of the oldest retained bucket.
+            time:
+              $ref: '#/components/schemas/Time'
+              description: Block time of the first block produced in that bucket.
+        windows:
+          type: array
+          description: The windows the API serves, shortest first.
+          items: { $ref: '#/components/schemas/WindowInfo' }
+        long_tail: { $ref: '#/components/schemas/LongTailRule' }
+
+    LongTailRule:
+      type: object
+      description: |
+        The parameters of the long-tail rule (see the definitions): which CoinGecko coins are
+        majors, and when the reference lists in use were fetched.
+      required: [top_market_cap, excluded_categories, refreshed_at]
+      properties:
+        top_market_cap:
+          type: integer
+          minimum: 1
+          description: |
+            Coins ranked this high or higher by CoinGecko market cap, with or without rehypothecated
+            coins in the ranking, are not long tail.
+        excluded_categories:
+          type: array
+          description: |
+            CoinGecko categories whose coins are not long tail, in precedence order: a coin in
+            several takes the first one's `reason`. Coins native to another chain are `wrapped`
+            without being in any of them.
+          items:
+            type: object
+            required: [coingecko_category, reason]
+            properties:
+              coingecko_category:
+                type: string
+                description: CoinGecko category id.
+                examples: [stablecoins]
+              reason: { $ref: '#/components/schemas/NotLongTailReason' }
+        refreshed_at:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            When the top list and category lists in use were fetched from CoinGecko. `null` until
+            the first fetch after a start; `/tokens` and `/schedulers` are `unavailable` until then.
+
+    NotLongTailReason:
+      type: string
+      enum: [stablecoin, wrapped, liquid_staking, tokenized_asset, top_market_cap]
+      description: |
+        Why a token is not long tail: its CoinGecko coin is a stablecoin, a wrapped, bridged or
+        crypto-backed asset (or a coin native to another chain), a liquid staking token, a
+        tokenized stock or fund, or among the top coins by market cap.
+
+    Classification:
+      type: object
+      description: Whether the token is long tail, and why not.
+      required: [long_tail, reason, coingecko_coin_id, token_type, copy_of]
+      properties:
+        long_tail:
+          type: boolean
+          description: True when the token can appear in `/tokens` and its arbs count in `/schedulers`.
+        reason:
+          oneOf:
+            - $ref: '#/components/schemas/NotLongTailReason'
+            - type: 'null'
+          description: |
+            Why the token is not long tail; `null` when `long_tail` is true. Set without a
+            `coingecko_coin_id` for the 24 mints the definitions mention.
+        coingecko_coin_id:
+          type: [string, 'null']
+          description: The CoinGecko coin the mint maps to; `null` when CoinGecko has none.
+          examples: [coinbase-wrapped-btc]
+        token_type:
+          oneOf:
+            - $ref: '#/components/schemas/TokenType'
+            - type: 'null'
+          description: What kind of long-tail token it is; `null` when `long_tail` is false.
+        copy_of:
+          oneOf:
+            - $ref: '#/components/schemas/CopyOf'
+            - type: 'null'
+          description: |
+            The listed coin this mint shares its name and symbol with (see the definitions);
+            `null` when there is none, always when `coingecko_coin_id` is set.
+
+    TokenType:
+      type: string
+      enum: [meme, rwa, ai, depin, gaming, defi, launchpad, other]
+      description: |
+        What kind of long-tail token it is, by CoinGecko's category lists. A coin in several takes
+        the first that fits, in this order: `meme` (`meme-token`), `rwa` (`real-world-assets-rwa`),
+        `ai` (`artificial-intelligence`), `depin` (`depin`), `gaming` (`gaming`,
+        `non-fungible-tokens-nft`), `defi` (`decentralized-finance-defi`). A token in none of them,
+        listed or not, is `launchpad` when CoinGecko's on-chain data has launchpad details for it
+        (Pump.fun and others), and `other` when it doesn't. Refreshed daily.
+
+    CopyOf:
+      type: object
+      description: |
+        A mint CoinGecko has no coin for that has the name and symbol of a coin CoinGecko lists: a
+        name match, not a verdict on the mint. Refreshed daily.
+      required: [coingecko_coin_id, name, symbol, holders]
+      properties:
+        coingecko_coin_id:
+          type: string
+          description: |
+            The listed coin with this name and symbol. When several coins share them, the one
+            whose id sorts first.
+          examples: [laura-sats]
+        name:
+          type: string
+          description: The mint's name, as its on-chain metadata spells it.
+          examples: [Laura Sats]
+        symbol:
+          type: string
+          description: The mint's symbol, as its on-chain metadata spells it.
+          examples: [LAURA]
+        holders:
+          type: [integer, 'null']
+          minimum: 0
+          description: |
+            Wallets holding this mint (not the listed coin), as CoinGecko counts them. Counted in
+            the background once the mint enters a ranking: `null` until then, for a mint under
+            every window's volume floor, and when CoinGecko has no count.
+
+    ArbCountByLegs:
+      type: object
+      description: |
+        `arb_count` split by route length, the number of decoded swap legs in the arb. The three
+        values sum to `arb_count`.
+      required: [two, three, four_plus]
+      properties:
+        two:
+          type: integer
+          minimum: 0
+          description: Arbs with exactly 2 swap legs.
+        three:
+          type: integer
+          minimum: 0
+          description: Arbs with exactly 3 swap legs.
+        four_plus:
+          type: integer
+          minimum: 0
+          description: Arbs with 4 or more swap legs.
+
+    ArbValueByProfitMint:
+      type: object
+      description: |
+        `arb_value_usd` split by the mint the profit was taken in. The two values sum to
+        `arb_value_usd` (up to rounding).
+      required: [sol, stablecoin]
+      properties:
+        sol:
+          $ref: '#/components/schemas/Usd'
+          description: USD value of profit taken in SOL, each arb at its slot's SOL/USD price.
+        stablecoin:
+          $ref: '#/components/schemas/Usd'
+          description: USD value of profit taken in USDC, USDT, USD1 or USDS, at 1 USD per unit.
+
+    TokenSummary:
+      type: object
+      description: One token's metrics over the window.
+      required:
+        - mint
+        - leakage_rate
+        - arb_value_usd
+        - volume_usd
+        - wash_volume_usd
+        - arb_count
+        - unique_searchers
+        - pool_count
+        - dex_count
+        - arb_count_by_legs
+        - arb_value_usd_by_profit_mint
+      properties:
+        mint: { $ref: '#/components/schemas/Pubkey' }
+        leakage_rate:
+          type: [number, 'null']
+          minimum: 0
+          description: |
+            USD taken by arbitrageurs per 1,000 USD of non-wash volume:
+            `arb_value_usd / volume_usd * 1000`, from unrounded sums, rounded to 2 decimal places.
+            `null` when `volume_usd` is 0 (never in the ranking, which applies the volume floor).
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: |
+            Sum of the profit of every arb attributed to this token in the window, in USD. SOL
+            profit converts at its slot's SOL/USD price; stablecoin profit counts at 1 USD per unit.
+        volume_usd:
+          $ref: '#/components/schemas/Usd'
+          description: |
+            Non-wash volume in USD: the base-mint side of every counted swap leg of the token in the
+            window (successful, exactly one base-mint side, base-side amount above 0), excluding
+            legs of same-pool round trips. The leakage rate's denominator.
+        wash_volume_usd:
+          $ref: '#/components/schemas/Usd'
+          description: |
+            USD volume of counted swap legs that belong to same-pool round trips (a transaction
+            buying and selling the token on a single pool). Excluded from `volume_usd`.
+        arb_count:
+          type: integer
+          minimum: 0
+          description: Number of arbs attributed to this token in the window.
+        unique_searchers:
+          type: integer
+          minimum: 0
+          description: |
+            Distinct fee payers across those arbs (ClickHouse `uniq`: exact up to 65,536, an
+            estimate above).
+        pool_count:
+          type: integer
+          minimum: 0
+          description: |
+            Distinct pools with at least one counted swap leg of the token in the window (wash legs
+            included). Legs whose pool could not be identified count toward volume but not here.
+        dex_count:
+          type: integer
+          minimum: 0
+          description: Distinct DEX labels among the pools counted in `pool_count`.
+        arb_count_by_legs: { $ref: '#/components/schemas/ArbCountByLegs' }
+        arb_value_usd_by_profit_mint: { $ref: '#/components/schemas/ArbValueByProfitMint' }
+
+    RankedToken:
+      description: |
+        A ranking row: the token's summary plus how CoinGecko lists it. Always passes the volume
+        floor, so `leakage_rate` is never null.
+      allOf:
+        - $ref: '#/components/schemas/TokenSummary'
+        - type: object
+          required: [leakage_rate, coingecko_coin_id, token_type, copy_of]
+          properties:
+            leakage_rate:
+              type: number
+              minimum: 0
+            coingecko_coin_id:
+              type: [string, 'null']
+              description: |
+                The CoinGecko coin the mint maps to; `null` when CoinGecko has none. Never a
+                major's: those are not long tail.
+              examples: [laura-sats]
+            token_type: { $ref: '#/components/schemas/TokenType' }
+            copy_of:
+              oneOf:
+                - $ref: '#/components/schemas/CopyOf'
+                - type: 'null'
+              description: |
+                The listed coin this mint shares its name and symbol with (see the definitions);
+                `null` when there is none, always when `coingecko_coin_id` is set.
+
+    TokenListResponse:
+      type: object
+      required: [as_of, window, volume_floor_usd, sort, total, next_cursor, tokens]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        volume_floor_usd:
+          type: number
+          minimum: 0
+          description: The window's volume floor applied to this ranking (see `/meta`).
+        sort:
+          type: string
+          enum: [leakage_rate, arb_value_usd, volume_usd, arb_count, unique_searchers, pool_count]
+          description: The column the ranking is sorted by, descending.
+        total:
+          type: integer
+          minimum: 0
+          description: Number of long-tail tokens at or above the volume floor in the window, across all pages.
+        next_cursor:
+          type: [string, 'null']
+          description: Pass as `cursor` to get the next page. `null` on the last page.
+        tokens:
+          type: array
+          items: { $ref: '#/components/schemas/RankedToken' }
+
+    Pool:
+      type: object
+      description: One pool the token traded in during the window.
+      required: [pool, dex, swaps, volume_usd]
+      properties:
+        pool:
+          $ref: '#/components/schemas/Pubkey'
+          description: |
+            The pool's on-chain state account. When it cannot be derived, the pool's
+            lowest-sorted vault token account. Legs whose pool could not be identified at all are not
+            listed.
+        dex:
+          type: string
+          description: |
+            Stable kebab-case label for the DEX program, e.g. `raydium-cpmm`, `meteora-dlmm`.
+            The set grows as more venues are decoded; treat unknown labels as opaque.
+          examples: [raydium-cpmm]
+        swaps:
+          type: integer
+          minimum: 0
+          description: Counted swap legs of the token in this pool in the window, wash legs included.
+        volume_usd:
+          $ref: '#/components/schemas/Usd'
+          description: |
+            USD volume of the token's counted swap legs in this pool, wash legs included (the
+            per-pool rollup has no wash split). Across the listed pools it sums to the token's
+            `volume_usd + wash_volume_usd`, less the legs on pools that could not be identified.
+
+    TokenDetailResponse:
+      type: object
+      required: [as_of, window, volume_floor_usd, passes_volume_floor, classification, token, pools]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        volume_floor_usd:
+          type: number
+          minimum: 0
+          description: The window's ranking volume floor (see `/meta`).
+        passes_volume_floor:
+          type: boolean
+          description: |
+            True when `token.volume_usd` is at or above `volume_floor_usd`. The token appears in
+            `/tokens` when this and `classification.long_tail` are both true.
+        classification: { $ref: '#/components/schemas/Classification' }
+        token: { $ref: '#/components/schemas/TokenSummary' }
+        pools:
+          type: array
+          description: |
+            Every pool counted in `token.pool_count`, sorted by `volume_usd` descending, then
+            `swaps` descending, then `pool` ascending.
+          items: { $ref: '#/components/schemas/Pool' }
+
+    SeriesPoint:
+      type: object
+      description: The token's metrics in one bucket.
+      required: [bucket_start_slot, bucket_start_time, arb_value_usd, volume_usd, wash_volume_usd, arb_count]
+      properties:
+        bucket_start_slot:
+          type: integer
+          minimum: 0
+          description: First slot of the bucket.
+        bucket_start_time:
+          $ref: '#/components/schemas/Time'
+          description: Block time of the first block produced in the bucket.
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: As `TokenSummary.arb_value_usd`, over this bucket.
+        volume_usd:
+          $ref: '#/components/schemas/Usd'
+          description: As `TokenSummary.volume_usd`, over this bucket.
+        wash_volume_usd:
+          $ref: '#/components/schemas/Usd'
+          description: As `TokenSummary.wash_volume_usd`, over this bucket.
+        arb_count:
+          type: integer
+          minimum: 0
+          description: As `TokenSummary.arb_count`, over this bucket.
+
+    TokenSeriesResponse:
+      type: object
+      required: [as_of, window, mint, bucket_slots, points]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        mint: { $ref: '#/components/schemas/Pubkey' }
+        bucket_slots:
+          type: integer
+          minimum: 1
+          description: Slots per bucket (same as `/meta`).
+        points:
+          type: array
+          description: One point per bucket in the window, oldest first, with no gaps.
+          items: { $ref: '#/components/schemas/SeriesPoint' }
+
+    Arb:
+      type: object
+      description: One arb transaction attributed to the token.
+      required: [signature, slot, time, profit_mint, profit_atomic, profit_usd, legs]
+      properties:
+        signature: { $ref: '#/components/schemas/Signature' }
+        slot:
+          type: integer
+          minimum: 0
+          description: Slot of the block that contains the transaction.
+        time:
+          $ref: '#/components/schemas/Time'
+          description: Block time of `slot`.
+        profit_mint:
+          $ref: '#/components/schemas/Pubkey'
+          description: |
+            The base mint the profit was taken in: wSOL
+            (`So11111111111111111111111111111111111111112`) or a stablecoin (USDC, USDT, USD1,
+            USDS).
+        profit_atomic:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+          description: |
+            The fee payer's net gain in `profit_mint`, in its atomic units (lamports for wSOL), as a
+            decimal string. Always positive. Transaction fees and tips are not subtracted.
+        profit_usd:
+          $ref: '#/components/schemas/Usd'
+          description: |
+            `profit_atomic` in USD: SOL at the slot's SOL/USD price, stablecoins at 1 USD per unit.
+        legs:
+          type: integer
+          minimum: 2
+          description: Number of decoded swap legs in the arb (its route length).
+
+    TokenArbsResponse:
+      type: object
+      required: [as_of, mint, arbs]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        mint: { $ref: '#/components/schemas/Pubkey' }
+        arbs:
+          type: array
+          maxItems: 50
+          description: Newest first, at most `limit`.
+          items: { $ref: '#/components/schemas/Arb' }
+
+    Scheduler:
+      type: object
+      description: One block scheduler client's long-tail arb value over the window.
+      required: [client, leader_slots, leader_slot_share, arb_value_usd, arb_value_share, usd_per_1000_leader_slots]
+      properties:
+        client:
+          type: string
+          description: |
+            Scheduler client name recorded for the leader, e.g. `Agave`, `Agave Bam`,
+            `Jito Labs`, `Harmonic Agave`, `Firedancer`, `Harmonic Firedancer`, `FireBAM`,
+            `Rakurai`, `Raiku`. Not a closed set: treat unseen names as opaque. Blocks whose
+            leader's client is not recorded, or is recorded as an id outside the client registry
+            (`Unknown(N)`), are grouped under `Unknown`, so the shares of all rows sum to 100 (up
+            to rounding).
+          examples: [Jito Labs]
+        leader_slots:
+          type: integer
+          minimum: 0
+          description: Slots in the window with a block produced by a leader running this client.
+        leader_slot_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: '`leader_slots` as a percentage of all produced blocks in the window, 2 decimal places.'
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: |
+            Sum of arb value (as `TokenSummary.arb_value_usd`) of arbs whose token is long tail, in
+            blocks this client produced.
+        arb_value_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: '`arb_value_usd` as a percentage of all long-tail arb value in the window, 2 decimal places.'
+        usd_per_1000_leader_slots:
+          type: number
+          minimum: 0
+          description: '`arb_value_usd / leader_slots * 1000`, from unrounded values, 2 decimal places.'
+
+    SchedulerListResponse:
+      type: object
+      required: [as_of, window, schedulers]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        schedulers:
+          type: array
+          description: Sorted by `leader_slots` descending, then `client` ascending.
+          items: { $ref: '#/components/schemas/Scheduler' }
+
+    AppToken:
+      type: object
+      description: One token among an app's most arbed.
+      required: [mint, arb_value_usd, volume_usd]
+      properties:
+        mint: { $ref: '#/components/schemas/Pubkey' }
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Profit of the back-runs of this app's trades in this token.
+        volume_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Non-wash volume of this app's trades in this token.
+
+    App:
+      type: object
+      description: One trading app's long-tail trades and the arbs that followed them.
+      required: [app, trades, volume_usd, volume_share, backrun_count, backrun_value_usd, backrun_value_share, leakage_rate, top_tokens]
+      properties:
+        app:
+          type: string
+          description: The app's name. Not a closed set.
+          examples: [Axiom]
+        trades:
+          type: integer
+          minimum: 0
+          description: |
+            Transactions of the app with a counted long-tail swap leg. One that trades two tokens
+            counts once per token.
+        volume_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Non-wash long-tail volume of those trades, as `TokenSummary.volume_usd`.
+        volume_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: '`volume_usd` as a percentage of all listed apps, 2 decimal places.'
+        backrun_count:
+          type: integer
+          minimum: 0
+          description: Arbs whose trigger is one of the app's trades.
+        backrun_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Profit of those arbs, as `Arb.profit_usd`.
+        backrun_value_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: '`backrun_value_usd` as a percentage of all listed apps, 2 decimal places.'
+        leakage_rate:
+          type: [number, 'null']
+          minimum: 0
+          description: |
+            `backrun_value_usd / volume_usd * 1000`, from unrounded sums, 4 decimal places. `null`
+            when `volume_usd` is under the window's volume floor. Counts back-runs only, so it is
+            not comparable with a token's `leakage_rate`, which counts every arb.
+        top_tokens:
+          type: array
+          maxItems: 5
+          description: The app's tokens with the most back-run value, descending.
+          items: { $ref: '#/components/schemas/AppToken' }
+
+    AppListResponse:
+      type: object
+      required: [as_of, window, volume_floor_usd, attributed_backrun_share, apps]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        volume_floor_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Volume under which an app gets no `leakage_rate`.
+        attributed_backrun_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentage of the window's long-tail back-run value whose trigger belongs to a listed app.
+        apps:
+          type: array
+          items: { $ref: '#/components/schemas/App' }
+
+    ArbHop:
+      type: object
+      description: One swap leg of an arb's route.
+      required: [dex, pool]
+      properties:
+        dex:
+          type: string
+          description: Recorded DEX label; empty when unknown.
+          examples: [meteora-dlmm]
+        pool:
+          oneOf:
+            - $ref: '#/components/schemas/Pubkey'
+            - type: 'null'
+
+    TopArb:
+      type: object
+      description: One of the window's largest arbs.
+      required: [signature, slot, time, mint, profit_mint, profit_atomic, profit_usd, cost_usd, legs, route, trigger_signature, trigger_distance, trigger_route, app, client]
+      properties:
+        signature: { $ref: '#/components/schemas/Signature' }
+        slot: { type: integer, minimum: 0 }
+        time: { $ref: '#/components/schemas/Time' }
+        mint:
+          $ref: '#/components/schemas/Pubkey'
+          description: The long-tail token the arb went through.
+        profit_mint:
+          $ref: '#/components/schemas/Pubkey'
+          description: As `Arb.profit_mint`.
+        profit_atomic:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+          description: As `Arb.profit_atomic`.
+        profit_usd:
+          $ref: '#/components/schemas/Usd'
+          description: As `Arb.profit_usd`, before costs.
+        cost_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Base fee, priority fee and Jito tip the transaction paid, at the slot's SOL/USD price.
+        legs: { type: integer, minimum: 2 }
+        route:
+          type: array
+          description: The legs in execution order.
+          items: { $ref: '#/components/schemas/ArbHop' }
+        trigger_signature:
+          oneOf:
+            - $ref: '#/components/schemas/Signature'
+            - type: 'null'
+          description: The trade the arb back-ran; `null` when it is not a back-run.
+        trigger_distance:
+          type: [integer, 'null']
+          minimum: 1
+          description: Non-vote transactions from the trigger to the arb, 1 being the next one; `null` when it is not a back-run.
+        trigger_route:
+          type: [string, 'null']
+          description: |
+            How the trigger reached its DEXes: the name of the public router it went through
+            (`Jupiter`, `OKX DEX`, `Titan`, `DFlow`, `Hashflow`, `1Sol`, `Axiom Trade`), `direct` when it
+            called them itself, or `unlisted` when another program did. An unlisted program can be an
+            app, a router or someone's own bot. `null` when it is not a back-run or the call was not
+            recorded.
+        app:
+          type: [string, 'null']
+          description: The app whose user sent the trigger, when known.
+        client:
+          type: string
+          description: Scheduler client of the block's leader, as `Scheduler.client`.
+
+    TopArbsResponse:
+      type: object
+      required: [as_of, window, arbs]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        arbs:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/TopArb' }
+
+    FeedTrigger:
+      type: object
+      description: The trade a back-run followed.
+      required: [side, value_usd, dexes]
+      properties:
+        side:
+          type: [string, 'null']
+          enum: [buy, sell, null]
+          description: Whether the trade bought or sold the arb's token; `null` when it did both or neither.
+        value_usd:
+          oneOf:
+            - $ref: '#/components/schemas/Usd'
+            - type: 'null'
+          description: |
+            The base-mint side of the trade's swaps of the arb's token, at the slot's SOL/USD price;
+            the larger of the two when it both bought and sold the token. `null` when no such swap
+            was decoded, or when one of them was against a token other than a base mint.
+        dexes:
+          type: array
+          description: The DEXes of the trade's swaps of the arb's token, each once, in order.
+          items: { type: string, examples: [pumpswap] }
+
+    FeedArb:
+      description: An arb of the feed.
+      allOf:
+        - $ref: '#/components/schemas/TopArb'
+        - type: object
+          required: [trigger]
+          properties:
+            trigger:
+              oneOf:
+                - $ref: '#/components/schemas/FeedTrigger'
+                - type: 'null'
+              description: The trade behind `trigger_signature`; `null` when the arb is not a back-run.
+
+    ArbFeedResponse:
+      type: object
+      required: [as_of, span_seconds, min_profit_usd, next_cursor, arbs]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        span_seconds: { type: integer, minimum: 1, description: How far before `as_of` the feed goes. }
+        min_profit_usd: { $ref: '#/components/schemas/Usd' }
+        next_cursor: { type: string }
+        arbs:
+          type: array
+          maxItems: 2000
+          items: { $ref: '#/components/schemas/FeedArb' }
+
+    ArbTotals:
+      type: object
+      required: [arb_count, arb_value_usd, backrun_count, backrun_value_usd, unique_searchers, unique_tokens, base_fee_usd, priority_fee_usd, jito_tip_usd]
+      properties:
+        arb_count: { type: integer, minimum: 0 }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+        backrun_count:
+          type: integer
+          minimum: 0
+          description: Arbs that followed an identified trade in the same batch of block data.
+        backrun_value_usd: { $ref: '#/components/schemas/Usd' }
+        unique_searchers: { type: integer, minimum: 0, description: Distinct fee payers. }
+        unique_tokens: { type: integer, minimum: 0 }
+        base_fee_usd: { $ref: '#/components/schemas/Usd' }
+        priority_fee_usd: { $ref: '#/components/schemas/Usd' }
+        jito_tip_usd: { $ref: '#/components/schemas/Usd' }
+
+    ArbTimePoint:
+      type: object
+      required: [bucket_start_slot, bucket_start_time, arb_count, arb_value_usd, backrun_value_usd]
+      properties:
+        bucket_start_slot: { type: integer, minimum: 0 }
+        bucket_start_time: { $ref: '#/components/schemas/Time' }
+        arb_count: { type: integer, minimum: 0 }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+        backrun_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: The part of `arb_value_usd` from back-runs.
+
+    ArbSizeBand:
+      type: object
+      description: Arbs with `min_usd <= profit_usd < max_usd`.
+      required: [min_usd, max_usd, arb_count, arb_value_usd]
+      properties:
+        min_usd: { type: number, minimum: 0 }
+        max_usd: { type: [number, 'null'], description: '`null` on the last, open band.' }
+        arb_count: { type: integer, minimum: 0 }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+
+    ArbDistanceBand:
+      type: object
+      description: Back-runs with `min <= trigger_distance <= max`.
+      required: [min, max, arb_count, arb_value_usd]
+      properties:
+        min: { type: integer, minimum: 1 }
+        max: { type: [integer, 'null'], description: '`null` on the last, open band.' }
+        arb_count: { type: integer, minimum: 0 }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+
+    SearcherShare:
+      type: object
+      required: [top, arb_value_share]
+      properties:
+        top: { type: integer, minimum: 1, description: Number of searchers with the most arb value. }
+        arb_value_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Their percentage of the window's arb value, 2 decimal places.
+
+    TopSearcher:
+      type: object
+      description: A fee payer, with the arbs it paid for. One operator can run several.
+      required: [address, arb_count, arb_value_usd, arb_value_share, backrun_value_usd, cost_usd, all_arb_value_usd]
+      properties:
+        address: { $ref: '#/components/schemas/Pubkey' }
+        arb_count: { type: integer, minimum: 1, description: Its arbs on long-tail tokens. }
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Profit of those arbs, before costs.
+        arb_value_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentage of the window's long-tail arb value, 2 decimal places.
+        backrun_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: The part of `arb_value_usd` from back-runs.
+        cost_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Network fees and Jito tips recorded on those arbs. Tips to other accounts are not recorded.
+        all_arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Profit of every arb it paid for in the window, long tail or not. At least `arb_value_usd`.
+
+    TokenClassArbs:
+      type: object
+      description: The window's arbs on one class of token.
+      required: [class, arb_count, arb_value_usd, volume_usd]
+      properties:
+        class:
+          type: string
+          enum: [long_tail, top_market_cap, stablecoin, wrapped, liquid_staking, tokenized_asset, base_only, unclassified]
+          description: |
+            `long_tail`, or why the arb's token is not (`NotLongTailReason`). `base_only` arbs
+            traded only SOL and the base stablecoins against each other. `unclassified` is there
+            only while CoinGecko could not be asked about some tokens.
+        arb_count: { type: integer, minimum: 0 }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+        volume_usd:
+          oneOf:
+            - $ref: '#/components/schemas/Usd'
+            - type: 'null'
+          description: |
+            Non-wash volume of the class's tokens against the base mints, with no floor; `null` for
+            `base_only`, whose volume is not recorded per token.
+
+    ArbSummaryResponse:
+      type: object
+      required: [as_of, window, bucket_slots, totals, series, by_size, by_distance, searcher_concentration, top_searchers, by_token_class]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        bucket_slots: { type: integer, minimum: 1 }
+        totals: { $ref: '#/components/schemas/ArbTotals' }
+        series:
+          type: array
+          description: One point per bucket, oldest first, with no gaps.
+          items: { $ref: '#/components/schemas/ArbTimePoint' }
+        by_size:
+          type: array
+          description: Bands from 0 with edges at 0.01, 0.10, 1, 10, 100 and 1,000 USD. They sum to the totals.
+          items: { $ref: '#/components/schemas/ArbSizeBand' }
+        by_distance:
+          type: array
+          description: Bands 1, 2 to 3, 4 to 10, 11 to 50, and over 50. They sum to the back-run totals.
+          items: { $ref: '#/components/schemas/ArbDistanceBand' }
+        searcher_concentration:
+          type: array
+          description: For the top 1, 5, 10, 25, 50 and 100 searchers.
+          items: { $ref: '#/components/schemas/SearcherShare' }
+        top_searchers:
+          type: array
+          maxItems: 25
+          description: Highest `arb_value_usd` first.
+          items: { $ref: '#/components/schemas/TopSearcher' }
+        by_token_class:
+          type: array
+          description: |
+            Every arb of the window, not only the long tail's: `long_tail` first (it equals the
+            totals), then the others by `arb_value_usd`, highest first. Classes with no arb are left
+            out.
+          items: { $ref: '#/components/schemas/TokenClassArbs' }
+
+    ArbSplit:
+      type: object
+      description: One side of a split of the window's arbs.
+      required: [arb_count, arb_value_usd]
+      properties:
+        arb_count: { type: integer, minimum: 0 }
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Profit of those arbs, before costs.
+
+    TippedArbs:
+      description: Arbs whose transaction paid a Jito tip account.
+      allOf:
+        - $ref: '#/components/schemas/ArbSplit'
+        - type: object
+          required: [jito_tips_usd, priority_fees_usd, base_fees_usd]
+          properties:
+            jito_tips_usd: { $ref: '#/components/schemas/Usd' }
+            priority_fees_usd: { $ref: '#/components/schemas/Usd' }
+            base_fees_usd: { $ref: '#/components/schemas/Usd' }
+
+    UntippedArbs:
+      description: |
+        Arbs with no recorded Jito tip. Payments to other landing services are not recorded, so this
+        does not say that they paid none.
+      allOf:
+        - $ref: '#/components/schemas/ArbSplit'
+        - type: object
+          required: [priority_fees_usd, base_fees_usd]
+          properties:
+            priority_fees_usd: { $ref: '#/components/schemas/Usd' }
+            base_fees_usd: { $ref: '#/components/schemas/Usd' }
+
+    ArbsAtALoss:
+      type: object
+      description: |
+        Arbs whose recorded cost (base fee, priority fee and Jito tip) is above their profit. A
+        payment that is not recorded could add to them.
+      required: [arb_count, loss_usd]
+      properties:
+        arb_count: { type: integer, minimum: 0 }
+        loss_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Recorded cost less profit, added up over those arbs.
+
+    ArbLandingPoint:
+      type: object
+      required: [start_time, tipped, untipped, jito_tips_usd, priority_fees_usd]
+      properties:
+        start_time:
+          $ref: '#/components/schemas/Time'
+          description: As `ArbTimePoint.bucket_start_time`.
+        tipped: { $ref: '#/components/schemas/ArbSplit' }
+        untipped: { $ref: '#/components/schemas/ArbSplit' }
+        jito_tips_usd: { $ref: '#/components/schemas/Usd' }
+        priority_fees_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Priority fees of all the bucket's arbs, tipped or not.
+
+    ArbLandingSizeBand:
+      type: object
+      description: Arbs with `min_usd <= profit_usd < max_usd`, the bands of `ArbSizeBand`.
+      required: [min_usd, max_usd, tipped, untipped, cost_usd]
+      properties:
+        min_usd: { type: number, minimum: 0 }
+        max_usd: { type: [number, 'null'], description: '`null` on the last, open band.' }
+        tipped: { $ref: '#/components/schemas/ArbSplit' }
+        untipped: { $ref: '#/components/schemas/ArbSplit' }
+        cost_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Base fees, priority fees and Jito tips of all the band's arbs.
+
+    ArbLandingDistanceBand:
+      type: object
+      description: Back-runs with `min <= trigger_distance <= max`, the bands of `ArbDistanceBand`.
+      required: [min, max, tipped, untipped]
+      properties:
+        min: { type: integer, minimum: 1 }
+        max: { type: [integer, 'null'], description: '`null` on the last, open band.' }
+        tipped: { $ref: '#/components/schemas/ArbSplit' }
+        untipped: { $ref: '#/components/schemas/ArbSplit' }
+
+    ArbCostShareBand:
+      type: object
+      description: |
+        Arbs whose recorded cost (base fee, priority fee and Jito tip) is at least `from_percent`
+        and under `to_percent` of their profit.
+      required: [from_percent, to_percent, arb_count, arb_value_usd, cost_usd]
+      properties:
+        from_percent: { type: number, minimum: 0 }
+        to_percent: { type: [number, 'null'], description: '`null` on the last, open band.' }
+        arb_count: { type: integer, minimum: 0 }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+        cost_usd: { $ref: '#/components/schemas/Usd' }
+
+    ArbLandingResponse:
+      type: object
+      required: [as_of, window, bucket_slots, tipped, untipped, at_a_loss, series, by_size, by_distance, by_cost_share]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        bucket_slots: { type: integer, minimum: 1 }
+        tipped: { $ref: '#/components/schemas/TippedArbs' }
+        untipped: { $ref: '#/components/schemas/UntippedArbs' }
+        at_a_loss: { $ref: '#/components/schemas/ArbsAtALoss' }
+        series:
+          type: array
+          description: One point per bucket, oldest first, with no gaps, as the summary's `series`.
+          items: { $ref: '#/components/schemas/ArbLandingPoint' }
+        by_size:
+          type: array
+          items: { $ref: '#/components/schemas/ArbLandingSizeBand' }
+        by_distance:
+          type: array
+          items: { $ref: '#/components/schemas/ArbLandingDistanceBand' }
+        by_cost_share:
+          type: array
+          description: Bands from 0 with edges at 1, 5, 10, 25, 50 and 100 percent. They sum to every arb of the window.
+          items: { $ref: '#/components/schemas/ArbCostShareBand' }
+
+    ArbProgram:
+      oneOf:
+        - $ref: '#/components/schemas/Pubkey'
+        - type: 'null'
+      description: |
+        The arb's own program, the one its transaction called. `null` when none is recorded: mostly
+        because the transaction called a public router (Jupiter, OKX DEX, DFlow, Titan) or the
+        DEXes directly.
+
+    SearcherToken:
+      type: object
+      required: [mint, arb_value_usd]
+      properties:
+        mint: { $ref: '#/components/schemas/Pubkey' }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+
+    SearcherDex:
+      type: object
+      required: [dex, arb_value_usd]
+      properties:
+        dex: { type: string, description: Recorded DEX label. }
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Arb value credited to the DEX, each arb's profit split evenly over its decoded swap legs.
+
+    Searcher:
+      description: A fee payer, as `TopSearcher`, with how and where it trades.
+      allOf:
+        - $ref: '#/components/schemas/TopSearcher'
+        - type: object
+          required: [tipped_arb_share, token_count, program, top_tokens, top_dexes]
+          properties:
+            tipped_arb_share:
+              type: number
+              minimum: 0
+              maximum: 100
+              description: Percentage of `arb_count` that paid a Jito tip, 2 decimal places. Tips to other accounts are not recorded.
+            token_count: { type: integer, minimum: 1, description: Distinct long-tail tokens its arbs went through. }
+            program:
+              $ref: '#/components/schemas/ArbProgram'
+              description: |
+                The program most of its arb value went through; `null` when most went through arbs
+                with no program of their own recorded (see `ArbProgram`).
+            top_tokens:
+              type: array
+              maxItems: 3
+              description: Highest `arb_value_usd` first.
+              items: { $ref: '#/components/schemas/SearcherToken' }
+            top_dexes:
+              type: array
+              maxItems: 3
+              description: Highest `arb_value_usd` first.
+              items: { $ref: '#/components/schemas/SearcherDex' }
+
+    SearcherProgram:
+      type: object
+      description: |
+        A program, with the long-tail arbs that ran it. The row with a `null` program adds up the
+        arbs with none recorded.
+      required: [program, arb_count, arb_value_usd, arb_value_share, backrun_value_usd, cost_usd, searcher_count]
+      properties:
+        program: { $ref: '#/components/schemas/ArbProgram' }
+        arb_count: { type: integer, minimum: 1 }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+        arb_value_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentage of the window's long-tail arb value, 2 decimal places.
+        backrun_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: The part of `arb_value_usd` from back-runs.
+        cost_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Network fees and Jito tips recorded on those arbs.
+        searcher_count: { type: integer, minimum: 1, description: Distinct fee payers of those arbs. }
+
+    SearcherListResponse:
+      type: object
+      required: [as_of, window, searcher_count, program_count, searchers, programs]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        searcher_count: { type: integer, minimum: 0, description: Every fee payer with a long-tail arb in the window. }
+        program_count: { type: integer, minimum: 0, description: Every program recorded on those arbs. }
+        searchers:
+          type: array
+          maxItems: 100
+          description: Highest `arb_value_usd` first.
+          items: { $ref: '#/components/schemas/Searcher' }
+        programs:
+          type: array
+          maxItems: 50
+          description: Highest `arb_value_usd` first.
+          items: { $ref: '#/components/schemas/SearcherProgram' }
+
+    Validator:
+      type: object
+      description: A block leader, with the long-tail arbs in its blocks of the window.
+      required: [identity, vote_account, name, client, country, country_code, city, stake_sol, leader_slots, arb_count, arb_value_usd, arb_value_share, backrun_value_usd, arb_value_per_1k_slots_usd, jito_tips_usd]
+      properties:
+        identity: { $ref: '#/components/schemas/Pubkey' }
+        vote_account:
+          oneOf:
+            - $ref: '#/components/schemas/Pubkey'
+            - type: 'null'
+        name:
+          type: [string, 'null']
+          maxLength: 80
+          description: |
+            The name published on chain (validator info) and signed by this identity. The validator
+            picks it and nobody checks it: show it as plain text. `null` when it has published none
+            or the names could not be read.
+        client: { type: string, description: 'As `Scheduler.client`.' }
+        country:
+          type: [string, 'null']
+          description: Where its gossip address is, by IP geolocation. Place and stake are its newest recorded ones.
+          examples: [Germany]
+        country_code: { type: [string, 'null'], description: ISO 3166-1 alpha-2., examples: [DE] }
+        city: { type: [string, 'null'], examples: [Frankfurt] }
+        stake_sol:
+          type: [number, 'null']
+          minimum: 0
+          description: Active stake in SOL, 2 decimal places.
+        leader_slots: { type: integer, minimum: 0, description: Slots in the window with a block it produced. }
+        arb_count: { type: integer, minimum: 0, description: Long-tail arbs in those blocks. }
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Profit of those arbs, before costs. It went to the searchers, not to the validator.
+        arb_value_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentage of the window's long-tail arb value, 2 decimal places.
+        backrun_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: The part of `arb_value_usd` from back-runs.
+        arb_value_per_1k_slots_usd:
+          type: number
+          minimum: 0
+          description: '`arb_value_usd / leader_slots * 1000`, from unrounded values, 2 decimal places.'
+        jito_tips_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Jito tips those arbs paid. Jito splits them between the validator, its stakers and itself.
+
+    ValidatorListResponse:
+      type: object
+      required: [as_of, window, validators]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        validators:
+          type: array
+          description: Highest `arb_value_usd` first, then `identity` ascending.
+          items: { $ref: '#/components/schemas/Validator' }
+
+    ArbSwap:
+      type: object
+      description: One swap leg, as the pool saw it.
+      required: [dex, pool, mint_in, mint_out, amount_in, amount_out]
+      properties:
+        dex: { type: string, description: Recorded DEX label., examples: [meteora-dlmm] }
+        pool:
+          oneOf:
+            - $ref: '#/components/schemas/Pubkey'
+            - type: 'null'
+        mint_in: { $ref: '#/components/schemas/Pubkey' }
+        mint_out: { $ref: '#/components/schemas/Pubkey' }
+        amount_in:
+          type: string
+          pattern: '^[0-9]+$'
+          description: What the pool received, in atomic units of `mint_in`.
+        amount_out:
+          type: string
+          pattern: '^[0-9]+$'
+          description: What the pool paid, in atomic units of `mint_out`.
+
+    ArbDetail:
+      description: One arb with everything recorded of it.
+      allOf:
+        - $ref: '#/components/schemas/TopArb'
+        - type: object
+          description: |
+            `route` can place a swap in a pool that `/arbs` leaves `null`, or the other way round,
+            and `client` is the one the leader reported most within a day of the arb: both endpoints
+            infer them from the data of their own time span.
+          required: [searcher, program, leader, sol_price_usd, base_fee_lamports, priority_fee_lamports, jito_tip_lamports, base_fee_usd, priority_fee_usd, jito_tip_usd, swaps, trigger]
+          properties:
+            searcher: { $ref: '#/components/schemas/Pubkey', description: The fee payer. }
+            program: { $ref: '#/components/schemas/ArbProgram' }
+            leader: { $ref: '#/components/schemas/Pubkey', description: Identity of the validator that led the block. }
+            sol_price_usd:
+              type: number
+              minimum: 0
+              description: The SOL/USD price the arb's amounts convert at, 2 decimal places.
+            base_fee_lamports: { type: string, pattern: '^[0-9]+$' }
+            priority_fee_lamports: { type: string, pattern: '^[0-9]+$' }
+            jito_tip_lamports: { type: string, pattern: '^[0-9]+$', description: 0 when no Jito tip is recorded. Tips to other accounts are not recorded. }
+            base_fee_usd: { $ref: '#/components/schemas/Usd' }
+            priority_fee_usd: { $ref: '#/components/schemas/Usd' }
+            jito_tip_usd: { $ref: '#/components/schemas/Usd' }
+            swaps:
+              type: array
+              description: |
+                The swap legs in execution order; empty when the mints or amounts of any of them were
+                not recorded. Can have fewer entries than `legs` when a leg was not decoded.
+              items: { $ref: '#/components/schemas/ArbSwap' }
+            trigger:
+              oneOf:
+                - $ref: '#/components/schemas/FeedTrigger'
+                - type: 'null'
+              description: The trade behind `trigger_signature`; `null` when the arb is not a back-run.
+
+    ArbDetailResponse:
+      type: object
+      required: [as_of, arb]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        arb: { $ref: '#/components/schemas/ArbDetail' }
+
+    MarketPool:
+      type: object
+      required: [pool, dex, mint, arb_count, arb_value_usd, arb_value_share]
+      properties:
+        pool: { $ref: '#/components/schemas/Pubkey' }
+        dex: { type: string, description: Recorded DEX label. }
+        mint:
+          $ref: '#/components/schemas/Pubkey'
+          description: The long-tail token the pool's arbs went through most, by value.
+        arb_count: { type: integer, minimum: 0, description: Arbs that used the pool. }
+        arb_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: |
+            Arb value credited to the pool: each arb's profit split evenly over its distinct pools,
+            so all pools add up to the window's arb value.
+        arb_value_share:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentage of the window's arb value, 2 decimal places.
+
+    DexPair:
+      type: object
+      required: [buy_dex, sell_dex, arb_count, arb_value_usd]
+      properties:
+        buy_dex: { type: string, description: DEX where the arb bought the token (first leg). }
+        sell_dex: { type: string, description: DEX where it sold the token (second leg). }
+        arb_count: { type: integer, minimum: 0 }
+        arb_value_usd: { $ref: '#/components/schemas/Usd' }
+
+    MarketsResponse:
+      type: object
+      required: [as_of, window, pool_count, pools, two_leg_value_usd, dex_pairs]
+      properties:
+        as_of: { $ref: '#/components/schemas/AsOf' }
+        window: { $ref: '#/components/schemas/Window' }
+        pool_count: { type: integer, minimum: 0, description: Distinct pools used by the window's arbs. }
+        pools:
+          type: array
+          maxItems: 100
+          description: Highest `arb_value_usd` first.
+          items: { $ref: '#/components/schemas/MarketPool' }
+        two_leg_value_usd:
+          $ref: '#/components/schemas/Usd'
+          description: Arb value of the two-leg arbs, the ones `dex_pairs` splits.
+        dex_pairs:
+          type: array
+          description: Every pair seen, highest `arb_value_usd` first.
+          items: { $ref: '#/components/schemas/DexPair' }
+
+    Error:
+      type: object
+      description: The single error shape every non-2xx response uses.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - invalid_window
+                - invalid_mint
+                - invalid_parameter
+                - invalid_api_key
+                - unknown_token
+                - unknown_arb
+                - rate_limited
+                - unavailable
+                - internal
+              description: |
+                Stable, machine-readable code. `invalid_window`, `invalid_mint`,
+                `invalid_parameter` (400); `invalid_api_key` (401); `unknown_token`, `unknown_arb` (404);
+                `rate_limited` (429); `internal` (500); `unavailable` (503).
+            message:
+              type: string
+              description: Human-readable detail. Wording may change; match on `code`.

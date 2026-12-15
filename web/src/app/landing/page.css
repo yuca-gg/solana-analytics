@@ -1,0 +1,8 @@
+/* How arbs land. What it shares with the arbs page is in arbs/page.css. */
+/* Jito tips beside priority fees: the lighter step of --qty, 4.3:1 and 3.2:1 on the plate. */
+.pg-landing { --qty-soft: color-mix(in srgb, var(--qty) 65%, var(--plate)); }
+.pg-landing .sizes .split { width: 34%; }
+.pg-landing .sizes td.muted { text-align: start; }
+@container (max-width: 480px) {
+  .pg-landing .sizes td.muted { grid-column: 2 / -1; text-align: end; }
+}

@@ -1,0 +1,94 @@
+/* Arb value by validator: slots against value by size, the rate per leader, places, and every leader. */
+.pg-validators .keys .k-slots { background: var(--qty); }
+.pg-validators .keys .k-value { background: var(--arb); }
+.pg-validators .pair { display: grid; gap: 2px; }
+.pg-validators .pair i { height: 8px; min-width: 1px; border-radius: 0 3px 3px 0; background: var(--qty); }
+.pg-validators .pair i.v { background: var(--arb); }
+.pg-validators .say { color: var(--ink-2); }
+
+.pg-validators .groups { flex: 1; display: grid; align-content: space-evenly; gap: 18px; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.pg-validators .groups li { display: grid; grid-template-columns: 84px minmax(0, 1fr) 40px; align-items: center; gap: 12px; }
+.pg-validators .places small, .pg-validators .vals small { display: block; color: var(--ink-muted); font-size: 0.8125rem; font-weight: 400; line-height: 1.3; }
+.pg-validators .groups li > span:first-child { font-weight: 600; line-height: 1.3; }
+.pg-validators .groups .pair i { height: 14px; }
+.pg-validators .groups .figs { display: grid; gap: 2px; font-size: 0.8125rem; line-height: 14px; text-align: end; }
+.pg-validators .groups .figs > span { color: var(--ink-2); }
+
+.pg-validators .chart { position: relative; min-height: 350px; outline-offset: 6px; }
+.pg-validators .chart svg { display: block; width: 100%; touch-action: pan-y; }
+.pg-validators .chart text { fill: var(--ink-muted); font: 400 12px var(--sans); font-variant-numeric: tabular-nums; }
+.pg-validators .chart .ref { fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: var(--plate); stroke-width: 4px; stroke-linejoin: round; }
+.pg-validators .chart .dots circle { fill: var(--arb); fill-opacity: 0.55; stroke: var(--plate); stroke-width: 1; }
+.pg-validators .chart .on { fill: var(--arb); stroke: var(--ink); stroke-width: 2; }
+.pg-validators .tip { width: 220px; padding: 12px 14px; }
+.pg-validators .tip p { margin: 0 0 6px; overflow-wrap: anywhere; }
+
+.pg-validators .places small { white-space: nowrap; }
+.pg-validators .places .split { width: 40%; }
+.pg-validators .places td, .pg-validators .places tbody th { padding-block: 7px; }
+
+.pg-validators .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 24px; padding-bottom: 14px; }
+.pg-validators .field { display: grid; gap: 6px; }
+.pg-validators .field:first-child { width: min(320px, 100%); }
+.pg-validators .field label { color: var(--ink-2); font-size: 0.8125rem; font-weight: 500; }
+.pg-validators .field :is(input, select) { width: 100%; height: 36px; padding: 0 12px; background: var(--plate); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: 3px; font: 400 0.875rem/1 var(--sans); }
+.pg-validators .field input::placeholder { color: var(--ink-muted); }
+.pg-validators .field :is(input, select):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pg-validators .showing { margin: 0; margin-inline-start: auto; color: var(--ink-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+
+.pg-validators .vals .rk { width: 44px; color: var(--ink-muted); }
+.pg-validators .vals .who { min-width: 200px; white-space: normal; }
+.pg-validators .vals bdi { display: block; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.pg-validators .vals .who span { display: flex; align-items: center; gap: 2px; }
+.pg-validators .vals .at { white-space: normal; }
+.pg-validators .vals .c-usd { font-weight: 600; }
+.pg-validators .vals th button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin: -6px; padding: 0 6px; background: transparent; border: 0; border-radius: 2px; color: inherit; font: inherit; cursor: pointer; }
+.pg-validators .vals th button svg { flex: none; opacity: 0.5; transition: opacity 120ms ease-out; }
+.pg-validators .vals th[aria-sort] { color: var(--ink); }
+.pg-validators .vals th[aria-sort] button svg { opacity: 1; color: var(--accent); }
+.pg-validators .btn { align-self: start; min-height: 36px; padding: 0 14px; background: transparent; border: 1px solid var(--rule-strong); border-radius: 3px; color: var(--ink); font: 500 0.875rem/1 var(--sans); cursor: pointer; }
+.pg-validators .pager { padding-top: 16px; }
+.pg-validators .empty p { margin: 12px 0; color: var(--ink-2); overflow-wrap: anywhere; }
+@media (hover: hover) {
+  .pg-validators .field :is(input, select):hover { border-color: var(--ink-muted); }
+  .pg-validators .btn:hover { background: var(--veil); }
+  .pg-validators .vals th button:hover { color: var(--ink); background: var(--veil); }
+  .pg-validators .vals th button:hover svg { opacity: 1; }
+}
+/* Beside the sidebar the table needs about 900px; below that each leader is a card. */
+@media (max-width: 1200px) {
+  .pg-validators .vals thead { display: none; }
+  .pg-validators .vals, .pg-validators .vals tbody { display: block; }
+  .pg-validators .vals tr { display: grid; grid-template-columns: 32px repeat(5, minmax(0, 1fr)); gap: 6px 16px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .pg-validators .vals tbody tr > * { width: auto; min-width: 0; padding: 0; border: 0; text-align: start; white-space: normal; }
+  .pg-validators .vals .who { grid-column: 2 / span 2; }
+  .pg-validators .vals .at { grid-column: span 3; }
+  .pg-validators .vals td[data-label]::before { content: attr(data-label); display: block; color: var(--ink-muted); font-size: 0.8125rem; font-weight: 400; }
+  .pg-validators .vals td:nth-of-type(3) { grid-column: 2; }
+}
+@media (max-width: 860px), (pointer: coarse) {
+  .pg-validators .field :is(input, select) { height: 44px; font-size: 16px; }
+  .pg-validators .btn { min-height: 44px; }
+  .pg-validators .vals .who .link { position: relative; }
+  .pg-validators .vals .who .link::after { content: ""; position: absolute; inset: -14px 0; }
+}
+@media (max-width: 560px) {
+  .pg-validators .field:first-child { width: 100%; }
+  .pg-validators .showing { width: 100%; }
+  .pg-validators .groups li { grid-template-columns: 76px minmax(0, 1fr) 36px; }
+  /* A region's bars move under its figures. */
+  .pg-validators .places :is(.wide, th.split) { display: none; }
+  .pg-validators .places tr { display: grid; grid-template-columns: minmax(0, 1fr) 48px 56px 60px; align-items: end; gap: 6px 8px; padding-block: 8px; border-bottom: 1px solid var(--rule); }
+  .pg-validators .places tbody tr { align-items: center; }
+  .pg-validators .places tbody tr:last-child { border-bottom: 0; }
+  .pg-validators .places tr > * { padding: 0; border: 0; white-space: normal; }
+  .pg-validators .places td.split { order: 1; grid-column: 1 / -1; width: auto; }
+  .pg-validators .vals tr { grid-template-columns: 24px repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+  .pg-validators .vals :is(.who, .at) { grid-column: 2 / -1; }
+  .pg-validators .vals td:nth-of-type(n + 3) { grid-column: auto; }
+  .pg-validators .vals td:nth-of-type(odd):nth-of-type(n + 3) { grid-column: 2; }
+  .pg-validators .vals .c-usd small { display: inline; }
+}
+@media (forced-colors: active) {
+  .pg-validators .pair i, .pg-validators .chart circle { forced-color-adjust: none; }
+}
